@@ -101,6 +101,57 @@ local function tween(obj, props, time, style, dir)
     return tw
 end
 
+-- shared touch tracking: a tap only counts if the finger didn't drag.
+-- same slop idea as the FAB so the whole ui behaves the same on mobile.
+local TOUCH_TAP_SLOP = 10
+local touchStartPos = nil
+local touchMoved = false
+local tapOnRelease = {}
+
+local function touchDragged()
+    return touchMoved
+end
+
+track(UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        touchStartPos = input.Position
+        touchMoved = false
+    elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+        -- a mouse press clears it so a prior touch drag cant block a click
+        touchStartPos = nil
+        touchMoved = false
+    end
+end))
+
+track(UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch and touchStartPos then
+        if (input.Position - touchStartPos).Magnitude > TOUCH_TAP_SLOP then
+            touchMoved = true
+        end
+    end
+end))
+
+track(UserInputService.InputEnded:Connect(function(input)
+    local cb = tapOnRelease[input]
+    if cb then
+        tapOnRelease[input] = nil
+        if not touchMoved then
+            cb()
+        end
+    end
+end))
+
+-- mouse fires on press (desktop feel), touch waits for a clean release
+local function bindTap(gui, callback)
+    track(gui.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            callback()
+        elseif input.UserInputType == Enum.UserInputType.Touch then
+            tapOnRelease[input] = callback
+        end
+    end))
+end
+
 local function httpGet(url)
     if request then
         local r = request({Url = url, Method = "GET"})
@@ -904,7 +955,8 @@ function notifs:showNotif(title, desc, duration, kind, long, icon)
         Size = UDim2.new(1, 0, 0, 0),
         BackgroundTransparency = 1,
         ClipsDescendants = true,
-        Position = UDim2.new(1, 50, 0, 0)
+        Position = UDim2.new(1, 50, 0, 0),
+        Active = true
     })
     Theme:Register(notif, "BackgroundColor3", "Notification")
     mk("UICorner", { Parent = notif, CornerRadius = UDim.new(0, 12) })
@@ -1031,6 +1083,7 @@ function notifs:showNotif(title, desc, duration, kind, long, icon)
         closeBtn.TextColor3 = Theme.Themes.Default.Text
     end))
     track(closeBtn.MouseButton1Click:Connect(function()
+        if touchDragged() then return end
         if notifData.dead then return end
         self:dismiss(notifData)
     end))
@@ -2623,7 +2676,7 @@ function Library:CreateWindow(options)
     -- FAB position lives in RUI/fab.cfg and survives sessions, clamped so a
     -- spot saved on another screen size cant strand it off-screen
     local FAB_POS_FILE = "RUI/fab.cfg"
-    local FAB_W, FAB_H = 88, 36
+    local FAB_W, FAB_H = 48, 48
     local function loadFabPos()
         local data = readJson(FAB_POS_FILE)
         if type(data) ~= "table" then return nil end
@@ -2650,13 +2703,15 @@ function Library:CreateWindow(options)
 
     notifs:Init(GetHui())
 
+    -- active swallows clicks so they dont reach the game behind the window
     local canvasGroup = mk("CanvasGroup", {
         Parent = gui,
         Size = UDim2.new(0, 0, 0, 40), -- starts tiny for the anim
         Position = UDim2.new(0.5, 0, 0.5, 0),
         AnchorPoint = Vector2.new(0.5, 0.5),
         ClipsDescendants = true,
-        GroupTransparency = 1
+        GroupTransparency = 1,
+        Active = true
     })
     Theme:Register(canvasGroup, "BackgroundColor3", "Background")
     mk("UICorner", { Parent = canvasGroup, CornerRadius = UDim.new(0, 12) })
@@ -3045,22 +3100,40 @@ function Library:CreateWindow(options)
         })
         Theme:Register(keyHint, "BackgroundColor3", "Section")
         mk("UICorner", {Parent = keyHint, CornerRadius = UDim.new(0, 7)})
+        mk("UIPadding", {
+            Parent = keyHint,
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8)
+        })
+        mk("UIListLayout", {
+            Parent = keyHint,
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            Padding = UDim.new(0, 7)
+        })
         keyHintChip = mk("TextLabel", {
             Parent = keyHint,
-            Size = UDim2.new(0, 84, 1, 0),
-            Position = UDim2.new(0, 6, 0, 0),
+            LayoutOrder = 1,
+            Size = UDim2.new(0, 0, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1,
             Text = windowObj.Keybind and windowObj.Keybind.Name or "None",
             Font = Enum.Font.GothamBold,
             TextSize = 10,
-            TextXAlignment = Enum.TextXAlignment.Center,
+            TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd
         })
         Theme:Register(keyHintChip, "TextColor3", "Text")
+        mk("UISizeConstraint", {
+            Parent = keyHintChip,
+            MaxSize = Vector2.new(60, 30)
+        })
         local keyHintTail = mk("TextLabel", {
             Parent = keyHint,
-            Size = UDim2.new(1, -96, 1, 0),
-            Position = UDim2.new(0, 92, 0, 0),
+            LayoutOrder = 2,
+            Size = UDim2.new(0, 0, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1,
             Text = "to toggle",
             Font = Enum.Font.GothamMedium,
@@ -3109,19 +3182,21 @@ function Library:CreateWindow(options)
             fabStoredPos = savedFab
         end
 
-        fab = mk("TextButton", {
+        fab = mk("ImageButton", {
             Parent = gui,
             Size = UDim2.new(0, fabWidth, 0, fabHeight),
             Position = fabStoredPos,
             AnchorPoint = Vector2.new(0, 0.5),
-            Text = "",
+            Image = "rbxassetid://103866974683905",
+            ScaleType = Enum.ScaleType.Fit,
+            ImageTransparency = windowObj.UserOpacity,
             AutoButtonColor = false,
             Visible = true,
             ClipsDescendants = false,
             BackgroundTransparency = windowObj.UserOpacity
         })
-        -- capsule
-        mk("UICorner", {Parent = fab, CornerRadius = UDim.new(1, 0)})
+        -- rounded square
+        mk("UICorner", {Parent = fab, CornerRadius = UDim.new(0, 14)})
 
         -- outline, softened so the glyph does the shouting
         local fabStroke = mk("UIStroke", {
@@ -3136,46 +3211,6 @@ function Library:CreateWindow(options)
         Theme:Register(fab, "BackgroundColor3", "Background")
 
         addShadow(fab, 0.3, 14)
-
-        -- icon tile, the dot this replaced read as a status light
-        local fabIconTile = mk("Frame", {
-            Parent = fab,
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, 8, 0.5, 0),
-            Size = UDim2.new(0, 22, 0, 22),
-            BackgroundColor3 = Theme.Themes.Default.Accent,
-            BackgroundTransparency = 0.82,
-            BorderSizePixel = 0
-        })
-        Theme:Register(fabIconTile, "BackgroundColor3", "Accent")
-        mk("UICorner", {Parent = fabIconTile, CornerRadius = UDim.new(0, 6)})
-        local fabTileStroke = mk("UIStroke", {
-            Parent = fabIconTile,
-            Thickness = 1,
-            Color = Theme.Themes.Default.Accent,
-            Transparency = 0.65
-        })
-        Theme:Register(fabTileStroke, "Color", "Accent")
-        mkIcon("wand-sparkles", fabIconTile, 14, "Accent", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.new(0.5, 0, 0.5, 0)
-        })
-
-        local fabLabel = mk("TextLabel", {
-            Parent = fab,
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, 36, 0.5, 0),
-            Size = UDim2.new(0, fabWidth - 44, 1, 0),
-            BackgroundTransparency = 1,
-            Text = "RUI",
-            Font = Enum.Font.GothamBold,
-            TextSize = 13,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextYAlignment = Enum.TextYAlignment.Center,
-            TextTransparency = windowObj.UserOpacity,
-            TextTruncate = Enum.TextTruncate.AtEnd
-        })
-        Theme:Register(fabLabel, "TextColor3", "Text")
 
         -- drag vs tap tracking
         local fabDragging = false
@@ -3216,7 +3251,7 @@ function Library:CreateWindow(options)
                 fabStartObjPos = fabTargetPos
                 fabCurrentPos = fabTargetPos
                 -- little press-in
-                tween(fab, {Size = UDim2.new(0, fabWidth - 4, 0, fabHeight - 2)}, 0.08, Enum.EasingStyle.Quad)
+                tween(fab, {Size = UDim2.new(0, fabWidth - 4, 0, fabHeight - 4)}, 0.08, Enum.EasingStyle.Quad)
             end
         end))
 
@@ -3763,6 +3798,7 @@ function Library:CreateWindow(options)
                             tween(btn, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.1)
                         end))
                         track(btn.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
                             Library:SafeCallback(compDef.Callback)
                         end))
                         
@@ -3869,14 +3905,13 @@ function Library:CreateWindow(options)
                               storeFlag(compDef.Flag, state)
                          end
 
-                         track(box.MouseButton1Click:Connect(toggle))
-                         -- whole row is clickable, not just the small switch.
-                         -- TextLabel has no MouseButton1Click, use InputBegan
-                         track(lbl.InputBegan:Connect(function(input)
-                             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                                 toggle()
-                             end
+                         track(box.MouseButton1Click:Connect(function()
+                             if touchDragged() then return end
+                             toggle()
                          end))
+                         -- whole row is tappable, not just the small switch. TextLabel
+                         -- has no MouseButton1Click, so tap on release with a drag guard
+                         bindTap(lbl, toggle)
 
                          local flagObj = {
                              Value = state,
@@ -4280,6 +4315,7 @@ function Library:CreateWindow(options)
                             end))
 
                             track(opt.MouseButton1Click:Connect(function()
+                                if touchDragged() then return end
                                 dValue = item
                                 box.Text = " " .. item
                                  for _, data in ipairs(optionBtns) do
@@ -4303,6 +4339,7 @@ function Library:CreateWindow(options)
                         end
                         
                         track(box.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
                             if activeDropdown and activeDropdown.Close ~= closeDropdown then
                                 pcall(activeDropdown.Close)
                             end
@@ -4484,13 +4521,12 @@ function Library:CreateWindow(options)
                             end
                             setListening(true)
                         end
-                        track(box.MouseButton1Click:Connect(handleBindClick))
-                        -- TextLabel has no MouseButton1Click, use InputBegan
-                        track(lbl.InputBegan:Connect(function(input)
-                            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                                handleBindClick()
-                            end
+                        track(box.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
+                            handleBindClick()
                         end))
+                        -- TextLabel has no MouseButton1Click, so tap on release with a drag guard
+                        bindTap(lbl, handleBindClick)
 
                         -- grab the next key they press, escape lets em bail
                         local kbConn = nil
@@ -4825,7 +4861,10 @@ if tabObj.Background then
         end
         
         tabObj.Select = SelectTab
-        track(tabBtn.MouseButton1Click:Connect(SelectTab))
+        track(tabBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            SelectTab()
+        end))
         
         table.insert(self.Tabs, tabObj)
         return tabObj
@@ -5278,6 +5317,7 @@ if tabObj.Background then
                 tween(copyBtn, {BackgroundColor3 = Theme.Themes.Default.Container}, 0.15)
             end))
             track(copyBtn.MouseButton1Click:Connect(function()
+                if touchDragged() then return end
                 if soon then
                     notifs:Notify("Discord Server", "Itll be available soon.", 3)
                     return
@@ -5509,9 +5549,11 @@ if tabObj.Background then
         setupBtnHover(hopBtn, hopStroke)
         
         track(rejoinBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
             TeleportService:Teleport(game.PlaceId, LocalPlayer)
         end))
         track(hopBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
             local s, result = pcall(function()
                 return HttpService:JSONDecode(httpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?limit=100&sortOrder=Ascending", game.PlaceId)))
             end)
@@ -5722,16 +5764,19 @@ if tabObj.Background then
                             tween(joinStroke, {Transparency = 0.5}, 0.2)
                         end))
                         trackEntry(joinBtn.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
                             if sid ~= "" then
                                 TeleportService:TeleportToPlaceInstance(game.PlaceId, sid, LocalPlayer)
                             end
                         end))
                     elseif isFull then
                         trackEntry(joinBtn.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
                             notifs:Notify("Servers", "That server is full.", 2)
                         end))
                     else
                         trackEntry(joinBtn.MouseButton1Click:Connect(function()
+                            if touchDragged() then return end
                             notifs:Notify("Servers", "You are already in this server.", 2)
                         end))
                     end
@@ -5751,6 +5796,7 @@ if tabObj.Background then
         end
 
         track(sortDropdown.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
             if sortOrder == "Desc" then
                 sortOrder = "Asc"
                 sortLabel.Text = "Sort: Players (low)"
@@ -5762,6 +5808,7 @@ if tabObj.Background then
         end))
 
         track(refreshBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
             RefreshServers()
         end))
         
