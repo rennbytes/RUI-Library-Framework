@@ -9,6 +9,7 @@
 -- v2.6 12/01, config folder per loaded script, dialog api takes any icon, FieldMax
 -- v2.7 12/01, config scope stops using the window Title, same-named scripts claim -2 -3
 -- v2.8 12/01, per window config folders, chunk name scope rung, auto-load star
+-- v2.9 12/01, config actions moved under the list, saved opacity applied on start
 --
 -- every change to this file must be logged in RUI_CHANGELOG below (rendered on
 -- the About tab, newest first). if a change is not in that table it did not ship
@@ -3796,12 +3797,12 @@ function Library:CreateWindow(options)
         BackgroundTransparency = 1,
         Visible = false
     })
-    -- matches the 90% default on the UI Opacity slider formula (1 - 0.6 * 0.9)
-    addShadow(shadowFrame, 0.46, 25)
+    -- the pop-in lands on the saved opacity. hardcoding 0.1 here left the
+    -- window at the 90% default while the slider showed the value it read,
+    -- so a re-execute with 100% saved looked untouched
+    addShadow(shadowFrame, 0.4 + 0.6 * savedUi.Opacity, 25)
 
-    -- little pop-in, ends at the 90% default (UserOpacity 0.1) instead of
-    -- leaving the window stuck at the old 80%
-    tween(canvasGroup, {GroupTransparency = 0.1, Size = size}, 0.6, Enum.EasingStyle.Quint)
+    tween(canvasGroup, {GroupTransparency = savedUi.Opacity, Size = size}, 0.6, Enum.EasingStyle.Quint)
     task.delay(0.6, function()
         if shadowFrame and shadowFrame.Parent then
             shadowFrame.Visible = true
@@ -6644,8 +6645,22 @@ if tabObj.Background then
 
     -- the changelog the About tab renders, newest first. nothing in this file ships
     -- without an entry here, see the note in the header
-    local RUI_VERSION = "v2.8"
+    local RUI_VERSION = "v2.9"
     local RUI_CHANGELOG = {
+        {
+            Version = "v2.9",
+            Date = "12/01",
+            Groups = {
+                {Name = "Config", Items = {
+                    "The Config tab list is a picker now: a row selects, the buttons under the list act on it. Load, Star, Rename and Delete are 32px tall, reachable with a thumb instead of a 22px icon inside each row.",
+                    "Rows are 36px, the selected one carries an accent rail and accent text, and a star means that config runs on start. Nothing is acted on without a selection, the buttons dim and say so.",
+                    "Rename keeps the selection on the new name, Delete drops it, and a selection whose file disappeared is cleared on the next rescan."
+                }},
+                {Name = "Customize", Items = {
+                    "The window pop-in ended on the 90% default no matter what was saved, so a re-execute with 100% on the slider looked default. It now lands on the saved opacity, and the shadow starts at the matching transparency."
+                }}
+            }
+        },
         {
             Version = "v2.8",
             Date = "12/01",
@@ -7639,9 +7654,14 @@ if tabObj.Background then
                 pcall(function() c:Disconnect() end)
             end
             table.clear(rowConns)
+            table.clear(rowPainters)
         end
 
         local renderList, RefreshConfigLayout
+        -- the selection outlives the rows: they are rebuilt on every rescan
+        local selectedName = nil
+        local rowPainters = {}
+        local syncActions
 
         local saveCard, saveLayout = makeCard(10, "save", "Save Current")
         local saveHint = mk("TextLabel", {
@@ -7711,26 +7731,181 @@ if tabObj.Background then
         end))
 
         local autoHint = mk("TextLabel", {
-            Parent = listCard, Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, LayoutOrder = 3,
-            Text = "Star a config and this script applies it by itself on the next start.",
+            Parent = listCard, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = 2,
+            Text = "Tap a config, then use the buttons under the list. A starred config applies itself on the next start.",
             Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd
+            TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top
         })
         Theme:Register(autoHint, "TextColor3", "SubText")
 
         local listFrame = mk("ScrollingFrame", {
             Parent = listCard, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 0,
-            ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), BorderSizePixel = 0, LayoutOrder = 2
+            ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), BorderSizePixel = 0, LayoutOrder = 3
         })
         Theme:Register(listFrame, "BackgroundColor3", "Background")
         Theme:Register(listFrame, "ScrollBarImageColor3", "Accent")
         mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 6)})
         Theme:Register(mk("UIStroke", {Parent = listFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         mk("UIPadding", {Parent = listFrame, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)})
-        local ROW_H, ROW_GAP = 32, 4
+        local ROW_H, ROW_GAP = 36, 4
         mk("UIListLayout", {
             Parent = listFrame, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, ROW_GAP)
         })
+
+        -- one bar under the list instead of four controls squeezed into every
+        -- row. the old 22px icons were usable with a mouse and not with a thumb
+        local actionBox = mk("Frame", {
+            Parent = listCard, Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, LayoutOrder = 4
+        })
+        local loadAction = mk("TextButton", {
+            Parent = actionBox, Size = UDim2.new(1, 0, 0, 32),
+            BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+        })
+        Theme:Register(loadAction, "BackgroundColor3", "Container")
+        local loadActionStroke = dressButton(loadAction, "Load Selected", "download", Theme.Themes.Default.Accent)
+        hover(loadAction, loadActionStroke, track)
+
+        local actRow = mk("Frame", {
+            Parent = actionBox, Position = UDim2.new(0, 0, 0, 38), Size = UDim2.new(1, 0, 0, 32),
+            BackgroundTransparency = 1
+        })
+        mk("UIListLayout", {
+            Parent = actRow, SortOrder = Enum.SortOrder.LayoutOrder,
+            FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)
+        })
+        local function actionSlot(order, text, iconName, tint)
+            local btn = mk("TextButton", {
+                Parent = actRow, Size = UDim2.new(1 / 3, -4, 1, 0), LayoutOrder = order,
+                BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+            })
+            Theme:Register(btn, "BackgroundColor3", "Container")
+            local stroke = dressButton(btn, text, iconName, tint, 12)
+            hover(btn, stroke, track)
+            return btn
+        end
+        local starAction = actionSlot(1, "Star", "star", nil)
+        local renameAction = actionSlot(2, "Rename", "pencil", nil)
+        local deleteAction = actionSlot(3, "Delete", "trash-2", DANGER)
+
+        -- dressButton leaves exactly one TextLabel and one ImageLabel behind,
+        -- so the label and glyph are reachable without extra plumbing
+        local function partOf(btn, className)
+            for _, d in ipairs(btn:GetDescendants()) do
+                if d:IsA(className) then return d end
+            end
+            return nil
+        end
+        local function setActionEnabled(btn, on)
+            btn.Active = on
+            btn.BackgroundTransparency = on and 0 or 0.5
+            local lbl = partOf(btn, "TextLabel")
+            if lbl then lbl.TextTransparency = on and 0 or 0.5 end
+            local ic = partOf(btn, "ImageLabel")
+            if ic then ic.ImageTransparency = on and 0.1 or 0.55 end
+        end
+        local function setIcon(img, iconName)
+            local spec = iconSpec(iconName)
+            if not img or not spec then return end
+            if type(spec) == "table" then
+                img.Image = spec.Image
+                img.ImageRectOffset = spec.Offset or Vector2.new(0, 0)
+                img.ImageRectSize = spec.Size or Vector2.new(0, 0)
+            else
+                img.Image = spec
+                img.ImageRectOffset = Vector2.new(0, 0)
+                img.ImageRectSize = Vector2.new(0, 0)
+            end
+        end
+
+        -- nothing is tappable until a row is: the buttons dim and swallow the
+        -- click instead of acting on whatever the last selection happened to be
+        syncActions = function()
+            local on = selectedName ~= nil
+            setActionEnabled(loadAction, on)
+            setActionEnabled(starAction, on)
+            setActionEnabled(renameAction, on)
+            setActionEnabled(deleteAction, on)
+            local starred = on and Library:GetAutoConfig(windowObj.ConfigFolder) == selectedName
+            local lbl = partOf(starAction, "TextLabel")
+            if lbl then lbl.Text = starred and "Unstar" or "Star" end
+            local ic = partOf(starAction, "ImageLabel")
+            if ic then
+                setIcon(ic, starred and "star-off" or "star")
+                ic.ImageColor3 = starred and Theme.Themes.Default.Accent or Theme.Themes.Default.Text
+            end
+        end
+
+        local function needSelection()
+            if selectedName then return true end
+            Library:Notify("Configs", "Tap a config in the list first.", 3)
+            return false
+        end
+
+        track(loadAction.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            if not needSelection() then return end
+            local target = selectedName
+            if Library:LoadConfig(target, windowObj.ConfigFolder, windowObj) then
+                nameBox.Text = target
+                renderList()
+            end
+        end))
+        track(starAction.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            if not needSelection() then return end
+            local target = selectedName
+            if Library:GetAutoConfig(windowObj.ConfigFolder) == target then
+                Library:SetAutoConfig(nil, windowObj.ConfigFolder)
+            else
+                Library:SetAutoConfig(target, windowObj.ConfigFolder)
+            end
+            renderList()
+        end))
+        track(renameAction.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            if not needSelection() then return end
+            local target = selectedName
+            Library:Prompt({
+                Title = "Rename Config",
+                Content = "New name for \"" .. target .. "\".",
+                Icon = "pencil",
+                Text = target,
+                Placeholder = "Config name...",
+                FieldIcon = "file-text",
+                Confirm = "Rename",
+                ConfirmIcon = "check",
+                Cancel = "Cancel",
+                OnConfirm = function(value)
+                    local clean = cleanCfgName(value)
+                    if not clean then
+                        Library:Notify("Configs", "That name has nothing usable in it.", 3)
+                        return
+                    end
+                    if clean == target then return end
+                    if Library:RenameConfig(target, clean, windowObj.ConfigFolder) then
+                        selectedName = clean
+                        nameBox.Text = clean
+                        renderList()
+                    end
+                end
+            })
+        end))
+        track(deleteAction.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            if not needSelection() then return end
+            local target = selectedName
+            Library:Confirm(
+                "Delete Config?",
+                "Removes \"" .. target .. "\" from " .. windowObj.ConfigFolder .. " for good.",
+                function()
+                    Library:DeleteConfig(target, windowObj.ConfigFolder)
+                    if selectedName == target then selectedName = nil end
+                    renderList()
+                end,
+                {Icon = "trash-2", Confirm = "Delete", ConfirmIcon = "trash-2", Danger = true}
+            )
+        end))
+        syncActions()
 
         cardSeparator(25)
 
@@ -7764,14 +7939,20 @@ if tabObj.Background then
 
         renderList = function()
             clearRowConns()
+            -- rows are TextButtons now: anything drawn goes, the layout stays
             for _, child in ipairs(listFrame:GetChildren()) do
-                if child:IsA("Frame") or child:IsA("TextLabel") then
+                if child:IsA("GuiObject") then
                     child:Destroy()
                 end
             end
 
             local names = Library:GetConfigs(windowObj.ConfigFolder)
             local folder = windowObj.ConfigFolder
+            -- the selected file can vanish under us: another window, or the
+            -- delete we just ran. nothing else would clear it
+            if selectedName and not table.find(names, selectedName) then
+                selectedName = nil
+            end
             saveHint.Text = "Theme, layout, open tab and every flag. Saves into " .. folder .. "."
             countLbl.Text = #names == 0 and "none" or (#names == 1 and "1 file" or (#names .. " files"))
 
@@ -7793,116 +7974,61 @@ if tabObj.Background then
                 Theme:Register(none, "TextColor3", "SubText")
             end
 
+            local autoName = Library:GetAutoConfig(windowObj.ConfigFolder)
             for i, name in ipairs(names) do
                 local entryName = name
-                local row = mk("Frame", {
-                    Parent = listFrame, Size = UDim2.new(1, -4, 0, ROW_H), BackgroundTransparency = 0, LayoutOrder = i
+                local row = mk("TextButton", {
+                    Parent = listFrame, Size = UDim2.new(1, -4, 0, ROW_H), BackgroundTransparency = 0,
+                    BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0,
+                    Text = "", AutoButtonColor = false, LayoutOrder = i
                 })
-                Theme:Register(row, "BackgroundColor3", "Container")
                 mk("UICorner", {Parent = row, CornerRadius = UDim.new(0, 6)})
-                trackRow(row.MouseEnter:Connect(function()
-                    row.BackgroundColor3 = Theme.Themes.Default.Hover
-                end))
-                trackRow(row.MouseLeave:Connect(function()
-                    row.BackgroundColor3 = Theme.Themes.Default.Container
-                end))
-
-                -- 10px outer padding, 4px between controls, right to left:
-                -- delete, rename, auto, load, then the name takes what is left
+                -- accent rail on the selected row, same colour the sliders use
+                local rail = mk("Frame", {
+                    Parent = row, Position = UDim2.new(0, 6, 0.5, -8), Size = UDim2.new(0, 3, 0, 16),
+                    BackgroundColor3 = Theme.Themes.Default.Accent, BorderSizePixel = 0, Visible = false
+                })
+                Theme:Register(rail, "BackgroundColor3", "Accent")
+                mk("UICorner", {Parent = rail, CornerRadius = UDim.new(1, 0)})
                 local nameLbl = mk("TextLabel", {
-                    Parent = row, Position = UDim2.new(0, 10, 0, 0), Size = UDim2.new(1, -154, 1, 0),
-                    BackgroundTransparency = 1, Text = entryName, Font = Enum.Font.GothamMedium, TextSize = 12,
+                    Parent = row, Position = UDim2.new(0, 16, 0, 0), Size = UDim2.new(1, -46, 1, 0),
+                    BackgroundTransparency = 1, Text = entryName, Font = Enum.Font.GothamMedium, TextSize = 13,
                     TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
                 })
-                Theme:Register(nameLbl, "TextColor3", "Text")
+                -- the star reads at a glance without adding a button per row
+                local autoIc = mkIcon("star", row, 13, "Accent", {Position = UDim2.new(1, -26, 0.5, -7)})
+                if autoIc then autoIc.Visible = autoName == entryName end
 
-                local loadBtn = mk("TextButton", {
-                    Parent = row, Position = UDim2.new(1, -140, 0.5, -11), Size = UDim2.new(0, 52, 0, 22),
-                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
-                })
-                Theme:Register(loadBtn, "BackgroundColor3", "Section")
-                local loadStroke = dressButton(loadBtn, "Load", nil, nil)
-                hover(loadBtn, loadStroke, trackRow, "Section")
-                trackRow(loadBtn.MouseButton1Click:Connect(function()
-                    if touchDragged() then return end
-                    if Library:LoadConfig(entryName, windowObj.ConfigFolder, windowObj) then
-                        nameBox.Text = entryName
-                        renderList()
-                    end
+                local hovered = false
+                local function paint()
+                    local on = selectedName == entryName
+                    Theme:Register(row, "BackgroundColor3", on and "Section" or "Container")
+                    if hovered and not on then row.BackgroundColor3 = Theme.Themes.Default.Hover end
+                    Theme:Register(nameLbl, "TextColor3", on and "Accent" or "Text")
+                    nameLbl.Font = on and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                    rail.Visible = on
+                end
+                table.insert(rowPainters, paint)
+                paint()
+
+                trackRow(row.MouseEnter:Connect(function()
+                    hovered = true
+                    paint()
                 end))
-
-                -- star: this config is the one the script applies on its own.
-                -- lives in the folder, so another script never inherits it
-                local autoHere = Library:GetAutoConfig(windowObj.ConfigFolder) == entryName
-                local autoBtn = mk("TextButton", {
-                    Parent = row, Position = UDim2.new(1, -84, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
-                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
-                })
-                Theme:Register(autoBtn, "BackgroundColor3", "Section")
-                local autoStroke = dressButton(autoBtn, "", autoHere and "star" or "star-off", autoHere and Theme.Themes.Default.Accent or nil, 12)
-                hover(autoBtn, autoStroke, trackRow, "Section")
-                trackRow(autoBtn.MouseButton1Click:Connect(function()
+                trackRow(row.MouseLeave:Connect(function()
+                    hovered = false
+                    paint()
+                end))
+                -- tap selects, tap again clears, so a thumb never has to aim
+                trackRow(row.MouseButton1Click:Connect(function()
                     if touchDragged() then return end
-                    if autoHere then
-                        Library:SetAutoConfig(nil, windowObj.ConfigFolder)
+                    if selectedName == entryName then
+                        selectedName = nil
                     else
-                        Library:SetAutoConfig(entryName, windowObj.ConfigFolder)
+                        selectedName = entryName
                     end
-                    renderList()
-                end))
-
-                local renameBtn = mk("TextButton", {
-                    Parent = row, Position = UDim2.new(1, -58, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
-                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
-                })
-                Theme:Register(renameBtn, "BackgroundColor3", "Section")
-                local renameStroke = dressButton(renameBtn, "", "pencil", nil, 12)
-                hover(renameBtn, renameStroke, trackRow, "Section")
-                trackRow(renameBtn.MouseButton1Click:Connect(function()
-                    if touchDragged() then return end
-                    Library:Prompt({
-                        Title = "Rename Config",
-                        Content = "New name for \"" .. entryName .. "\".",
-                        Icon = "pencil",
-                        Text = entryName,
-                        Placeholder = "Config name...",
-                        FieldIcon = "file-text",
-                        Confirm = "Rename",
-                        ConfirmIcon = "check",
-                        Cancel = "Cancel",
-                        OnConfirm = function(value)
-                            local clean = cleanCfgName(value)
-                            if not clean then
-                                Library:Notify("Configs", "That name has nothing usable in it.", 3)
-                                return
-                            end
-                            if clean == entryName then return end
-                            if Library:RenameConfig(entryName, clean, windowObj.ConfigFolder) then
-                                nameBox.Text = clean
-                                renderList()
-                            end
-                        end
-                    })
-                end))
-
-                local delBtn = mk("TextButton", {
-                    Parent = row, Position = UDim2.new(1, -32, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
-                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
-                })
-                Theme:Register(delBtn, "BackgroundColor3", "Section")
-                local delStroke = dressButton(delBtn, "", "trash-2", DANGER, 12)
-                hover(delBtn, delStroke, trackRow, "Section")
-                trackRow(delBtn.MouseButton1Click:Connect(function()
-                    if touchDragged() then return end
-                    Library:Confirm(
-                        "Delete Config?",
-                        "Removes \"" .. entryName .. "\" from " .. windowObj.ConfigFolder .. " for good.",
-                        function()
-                            Library:DeleteConfig(entryName, windowObj.ConfigFolder)
-                            renderList()
-                        end,
-                        {Icon = "trash-2", Confirm = "Delete", ConfirmIcon = "trash-2", Danger = true}
-                    )
+                    for _, p in ipairs(rowPainters) do p() end
+                    syncActions()
                 end))
             end
 
@@ -7915,8 +8041,9 @@ if tabObj.Background then
             else
                 contentH = #names * ROW_H + (#names - 1) * ROW_GAP + 8
             end
-            listFrame.Size = UDim2.new(1, 0, 0, math.clamp(contentH, 36, 172))
+            listFrame.Size = UDim2.new(1, 0, 0, math.clamp(contentH, 36, 188))
             listFrame.CanvasSize = UDim2.new(0, 0, 0, contentH)
+            syncActions()
             RefreshConfigLayout()
             task.defer(RefreshConfigLayout)
             return #names
