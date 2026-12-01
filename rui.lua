@@ -1,6 +1,16 @@
 -- RUI by ren (@wtf_renn)
 -- my ui lib, dm if it breaks
 -- v2.1 10/14, added servers tab + more themes
+-- v2.2 11/30, about tab, header clock + discord card, customize autosave
+-- v2.3 11/30, six more theme presets, card separators
+-- v2.4 12/01, header key clock fed from the mint expiry
+-- v2.5 12/01, own Config tab, rescanning config dropdown, loaded flags fire on lazy tabs
+-- v2.5 12/01, per config rename, Prompt dialog with one text field, Confirm takes icons
+-- v2.6 12/01, config folder per loaded script, dialog api takes any icon, FieldMax
+-- v2.7 12/01, config scope stops using the window Title, same-named scripts claim -2 -3
+--
+-- every change to this file must be logged in RUI_CHANGELOG below (rendered on
+-- the About tab, newest first). if a change is not in that table it did not ship
 
 -- some execs remap the globals so GetService can get fiddled with, grab em up front
 local cloneref = cloneref or clonereference or function(x)
@@ -51,6 +61,9 @@ end
 
 -- destructive actions look the same on every theme so they read as destructive
 local DANGER = Color3.fromRGB(235, 90, 90)
+
+-- brand mark for the discord card
+local FINWARE_LOGO = "rbxassetid://103866974683905"
 
 -- toggle paint fns, so SetTheme can refresh them (declared up here
 -- cause Theme is defined before Library)
@@ -179,6 +192,26 @@ local function copyToClipboard(s)
     return false
 end
 
+-- executors differ on raising a url: try a browser call, fall back to the
+-- clipboard so a click never does nothing
+local function openExternalLink(link)
+    link = tostring(link or "")
+    if link == "" then return false end
+    local opened = false
+    pcall(function()
+        if type(openbrowser) == "function" then
+            openbrowser(link)
+            opened = true
+        elseif type(openurl) == "function" then
+            openurl(link)
+            opened = true
+        end
+    end)
+    if opened then return "browser" end
+    if copyToClipboard(link) then return "clip" end
+    return "failed"
+end
+
 -- themes, add more if u want
 local Theme = {
     Themes = {
@@ -260,11 +293,105 @@ local Theme = {
             Notification = Color3.fromRGB(16, 32, 44),
             Shadow = Color3.fromRGB(0, 0, 0)
         },
+        Ember = {
+            Background = Color3.fromRGB(14, 10, 9),
+            Container = Color3.fromRGB(26, 18, 15),
+            Section = Color3.fromRGB(20, 14, 12),
+            Border = Color3.fromRGB(48, 32, 26),
+            Accent = Color3.fromRGB(255, 138, 60),
+            Text = Color3.fromRGB(255, 246, 240),
+            SubText = Color3.fromRGB(200, 168, 152),
+            Hover = Color3.fromRGB(36, 24, 20),
+            Click = Color3.fromRGB(16, 11, 10),
+            Notification = Color3.fromRGB(28, 19, 16),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
+        Vaporwave = {
+            Background = Color3.fromRGB(20, 12, 32),
+            Container = Color3.fromRGB(32, 20, 48),
+            Section = Color3.fromRGB(26, 16, 40),
+            Border = Color3.fromRGB(62, 40, 86),
+            Accent = Color3.fromRGB(255, 110, 220),
+            Text = Color3.fromRGB(250, 240, 255),
+            SubText = Color3.fromRGB(190, 168, 220),
+            Hover = Color3.fromRGB(42, 26, 60),
+            Click = Color3.fromRGB(24, 14, 36),
+            Notification = Color3.fromRGB(34, 22, 50),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
+        Mint = {
+            Background = Color3.fromRGB(232, 242, 238),
+            Container = Color3.fromRGB(216, 232, 226),
+            Section = Color3.fromRGB(224, 238, 232),
+            Border = Color3.fromRGB(190, 212, 204),
+            Accent = Color3.fromRGB(26, 140, 110),
+            Text = Color3.fromRGB(18, 32, 28),
+            SubText = Color3.fromRGB(96, 120, 112),
+            Hover = Color3.fromRGB(206, 226, 218),
+            Click = Color3.fromRGB(198, 220, 212),
+            Notification = Color3.fromRGB(212, 230, 224),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
+        Cyber = {
+            Background = Color3.fromRGB(8, 12, 10),
+            Container = Color3.fromRGB(16, 24, 20),
+            Section = Color3.fromRGB(12, 18, 16),
+            Border = Color3.fromRGB(32, 52, 42),
+            Accent = Color3.fromRGB(170, 255, 80),
+            Text = Color3.fromRGB(240, 255, 240),
+            SubText = Color3.fromRGB(160, 190, 165),
+            Hover = Color3.fromRGB(22, 34, 26),
+            Click = Color3.fromRGB(8, 14, 10),
+            Notification = Color3.fromRGB(16, 26, 20),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
+        Sakura = {
+            Background = Color3.fromRGB(250, 240, 244),
+            Container = Color3.fromRGB(244, 226, 234),
+            Section = Color3.fromRGB(247, 234, 240),
+            Border = Color3.fromRGB(226, 200, 210),
+            Accent = Color3.fromRGB(240, 120, 165),
+            Text = Color3.fromRGB(48, 24, 34),
+            SubText = Color3.fromRGB(140, 110, 120),
+            Hover = Color3.fromRGB(240, 220, 230),
+            Click = Color3.fromRGB(236, 214, 226),
+            Notification = Color3.fromRGB(245, 230, 238),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
+        Slate = {
+            Background = Color3.fromRGB(18, 20, 24),
+            Container = Color3.fromRGB(28, 31, 37),
+            Section = Color3.fromRGB(23, 26, 31),
+            Border = Color3.fromRGB(46, 50, 58),
+            Accent = Color3.fromRGB(240, 180, 90),
+            Text = Color3.fromRGB(240, 242, 246),
+            SubText = Color3.fromRGB(150, 158, 170),
+            Hover = Color3.fromRGB(36, 40, 47),
+            Click = Color3.fromRGB(20, 23, 27),
+            Notification = Color3.fromRGB(30, 33, 40),
+            Shadow = Color3.fromRGB(0, 0, 0)
+        },
     },
     CurrentTheme = DEFAULT_THEME,
     themed = {}
 }
 Theme.Themes.Default = Theme.Themes[Theme.CurrentTheme]
+
+-- the bar the default tabs draw between two sections. home and about call it too so
+-- every tab breaks its cards the same way
+local function addCardSeparator(parent, order)
+    local sep = mk("Frame", {
+        Parent = parent,
+        Size = UDim2.new(1, -20, 0, 4),
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
+        LayoutOrder = order
+    })
+    Theme:Register(sep, "BackgroundColor3", "Accent")
+    mk("UICorner", {Parent = sep, CornerRadius = UDim.new(1, 0)})
+    addShadow(sep, 0.5, 4)
+    return sep
+end
 
 function Theme:Register(instance, property, themeKey)
     local count = #self.themed
@@ -656,10 +783,26 @@ local function imageId(name)
     return IMAGES[name] or ICONS[name]
 end
 
--- makes an ImageLabel from a registered icon. table values support a sheet:
--- {Image = id, Offset = Vector2, Size = Vector2}
+-- resolves anything the lib accepts where an icon goes: a name from ICONS, a
+-- name registered with AddIcons/AddImages, a raw rbxassetid:// or http url, or
+-- a sheet table {Image = id, Offset = Vector2, Size = Vector2}. one resolver
+-- so a dialog, an element and a tab header all take the same references
+local function iconSpec(ref)
+    if type(ref) == "table" then
+        if type(ref.Image) == "string" and ref.Image ~= "" then return ref end
+        return nil
+    end
+    if type(ref) ~= "string" or ref == "" then return nil end
+    local spec = ICONS[ref] or IMAGES[ref]
+    if spec ~= nil then return spec end
+    if ref:sub(1, 12) == "rbxassetid://" or ref:match("^https?://") then return ref end
+    return nil
+end
+
+-- makes an ImageLabel from anything iconSpec accepts. unknown refs return nil,
+-- so a typo draws nothing instead of erroring
 local function mkIcon(name, parent, size, themeKey, props)
-    local id = ICONS[name]
+    local id = iconSpec(name)
     if not id then return nil end
     local isSheet = type(id) == "table"
     local image = isSheet and id.Image or id
@@ -1188,6 +1331,10 @@ end
 local handleByFlag = {}
 
 local flagSyncing = {}
+-- flags that came off a config load while their element did not exist yet. the
+-- first build of that element fires the callback once so the feature is on, not
+-- just drawn as on
+local flagPending = {}
 
 local function registerFlagObject(name, obj)
     if not name then return end
@@ -1200,6 +1347,14 @@ local function registerFlagObject(name, obj)
     -- a newly built element starts at the current value without firing anyone
     if flagValues[name] ~= nil then
         pcall(function() obj:Set(flagValues[name], true) end)
+    end
+    -- ...unless that value came off a loaded config while this tab was unbuilt.
+    -- one callback, guarded so the store inside Set does not re-enter
+    if flagPending[name] then
+        flagPending[name] = nil
+        flagSyncing[name] = true
+        pcall(function() obj:Set(flagValues[name], false) end)
+        flagSyncing[name] = nil
     end
 end
 
@@ -1250,8 +1405,17 @@ local function flagStart(compDef, fallback)
     return fallback
 end
 
--- saved ui setups, name to json in RUI/Configs
-local CONFIG_FOLDER = "RUI/Configs"
+-- saved ui setups, one folder per script that loads the lib:
+--     RUI/<scope>/Configs/<name>.cfg
+-- scope comes from CreateWindow{ConfigScope = ...}, then getgenv().RUI_CONFIG_SCOPE,
+-- then the name of the script that called in. the window Title is never used:
+-- it is display text and several scripts can carry the same one. with nothing
+-- detectable it falls back to the flat RUI/Configs so a console exec still
+-- finds its files
+local CONFIG_ROOT = "RUI"
+local configScope = nil
+local CONFIG_FOLDER = CONFIG_ROOT .. "/Configs"
+local CONFIG_INDEX = CONFIG_FOLDER .. "/index.json"
 
 local function cleanCfgName(name)
     name = tostring(name or ""):gsub("[^%w%-_]", "")
@@ -1260,20 +1424,72 @@ local function cleanCfgName(name)
     return name
 end
 
-local function cfgPath(name)
-    return CONFIG_FOLDER .. "/" .. name .. ".cfg"
+-- one path segment, spaces become dashes so a script name is still readable
+local function cleanScopeName(name)
+    if type(name) ~= "string" then return nil end
+    local s = name:gsub("[^%w%-_ ]", ""):gsub("%s+", "-")
+    if #s == 0 then return nil end
+    if #s > 32 then s = s:sub(1, 32) end
+    return s
+end
+
+-- makefolder does not always build parents, so walk the path
+local function ensureTree(path)
+    if not isfolder or not makefolder then return end
+    local built = nil
+    for part in tostring(path):gmatch("[^/]+") do
+        built = built and (built .. "/" .. part) or part
+        if not isfolder(built) then makefolder(built) end
+    end
 end
 
 local function ensureFolder()
     if not isfolder or not makefolder then return end
-    if not isfolder(KEY_FOLDER) then makefolder(KEY_FOLDER) end
-    if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
+    ensureTree(KEY_FOLDER)
+    ensureTree(CONFIG_FOLDER)
+end
+
+local function cfgPath(name)
+    return CONFIG_FOLDER .. "/" .. name .. ".cfg"
+end
+
+-- nil scope keeps the flat RUI/Configs layout. returns the folder now in use
+local function applyConfigScope(name)
+    local clean = cleanScopeName(name)
+    configScope = clean
+    if clean then
+        CONFIG_FOLDER = CONFIG_ROOT .. "/" .. clean .. "/Configs"
+    else
+        CONFIG_FOLDER = CONFIG_ROOT .. "/Configs"
+    end
+    CONFIG_INDEX = CONFIG_FOLDER .. "/index.json"
+    ensureFolder()
+    return CONFIG_FOLDER
+end
+
+-- who is asking. name alone is not enough: several scripts can all be called
+-- "FinWare", so the full name goes in the id and the plain name stays the
+-- folder guess
+local function scriptIdentity()
+    if type(getcallingscript) ~= "function" then return nil, nil end
+    local ok, script = pcall(getcallingscript)
+    if not ok or not script then return nil, nil end
+    local ok1, nm = pcall(function() return script.Name end)
+    if not ok1 or type(nm) ~= "string" or nm == "" then return nil, nil end
+    local id = nm
+    local ok2, full = pcall(function() return script:GetFullName() end)
+    if ok2 and type(full) == "string" and full ~= "" then id = nm .. "|" .. full end
+    return id, nm
+end
+
+local function dirOf(path)
+    return tostring(path):match("^(.*)/[^/]+$")
 end
 
 local function writeJson(path, data)
     if not writefile then return false end
     local ok = pcall(function()
-        ensureFolder()
+        ensureTree(dirOf(path) or CONFIG_FOLDER)
         writefile(path, HttpService:JSONEncode(data))
     end)
     return ok
@@ -1292,6 +1508,102 @@ local function readJson(path)
     if not ok2 or type(data) ~= "table" then return nil end
     return data
 end
+
+local function ownerFile(folder)
+    return folder .. "/owner.json"
+end
+
+-- two scripts that resolve to the same folder name must not eat each others
+-- saves. the first one to open the folder writes its id there, a different id
+-- moves to <name>-2, -3 and so on. no id at all means the executor cannot say
+-- who is calling, so the plain name is used and the scripts share
+local function claimScope(name, identity)
+    if not identity then return name end
+    for i = 1, 12 do
+        local candidate = i == 1 and name or (name .. "-" .. i)
+        local folder = CONFIG_ROOT .. "/" .. candidate .. "/Configs"
+        local owner = readJson(ownerFile(folder))
+        local held = type(owner) == "table" and type(owner.Id) == "string" and owner.Id or nil
+        if held == nil or held == identity then
+            writeJson(ownerFile(folder), {Id = identity})
+            return candidate
+        end
+    end
+    return nil
+end
+
+-- the config names also live in an index file next to them. some executors
+-- ship no directory listing at all, and without this the saved list is empty
+-- even though the files are on disk
+local function readConfigIndex()
+    local data = readJson(CONFIG_INDEX)
+    local out = {}
+    if type(data) ~= "table" then return out end
+    for _, name in ipairs(data) do
+        if type(name) == "string" and name ~= "" then
+            table.insert(out, name)
+        end
+    end
+    return out
+end
+
+local function writeConfigIndex(names)
+    local out, seen = {}, {}
+    for _, name in ipairs(names) do
+        if type(name) == "string" and name ~= "" and not seen[name] then
+            seen[name] = true
+            table.insert(out, name)
+        end
+    end
+    table.sort(out)
+    writeJson(CONFIG_INDEX, out)
+end
+
+-- an index entry is only believed while the file is actually there, so a
+-- config deleted by hand stops showing up on the next scan
+local function configExists(name)
+    if type(isfile) ~= "function" then return true end
+    local ok, got = pcall(isfile, cfgPath(name))
+    return ok and got == true
+end
+
+-- customize state: theme preset and UI opacity survive a re-execute. one small
+-- file in the folder the fab position already uses, same guards, so an executor
+-- without writefile simply keeps the in-memory value for the session
+local UI_STATE_FILE = "RUI/ui.cfg"
+local UI_OPACITY_MIN, UI_OPACITY_MAX = 0, 0.8
+local savedUi = readJson(UI_STATE_FILE)
+if type(savedUi) ~= "table" then savedUi = {} end
+
+local function clampOpacity(v)
+    v = tonumber(v)
+    if not v or v ~= v then return 0.1 end
+    return math.clamp(v, UI_OPACITY_MIN, UI_OPACITY_MAX)
+end
+
+local function saveUiState()
+    writeJson(UI_STATE_FILE, {
+        Theme = Theme.CurrentTheme,
+        Opacity = clampOpacity(savedUi.Opacity)
+    })
+end
+
+-- a slider drag fires dozens of callbacks, the file only needs the last one
+local uiSaveQueued = false
+local function queueUiStateSave()
+    if uiSaveQueued then return end
+    uiSaveQueued = true
+    task.delay(0.5, function()
+        uiSaveQueued = false
+        saveUiState()
+    end)
+end
+
+-- applied before the first window exists so every registered colour picks it up
+if type(savedUi.Theme) == "string" and Theme.Themes[savedUi.Theme] then
+    pcall(function() Theme:SetTheme(savedUi.Theme) end)
+end
+savedUi.Opacity = clampOpacity(savedUi.Opacity)
 
 -- main lib
 local Library = {
@@ -1515,6 +1827,7 @@ function Library:Unload()
     table.clear(Theme.themed)
     table.clear(savedFlags)
     table.clear(flagSyncing)
+    table.clear(flagPending)
     table.clear(flagValues)
     table.clear(toggleRefresh)
     table.clear(Library.Windows)
@@ -1561,12 +1874,34 @@ local function unpackFlags(packed)
             elseif def.Kind == "Toggle" then
                 val = raw == true
             end
+            local changed = flagValues[name] ~= val
             flagValues[name] = val
             -- push into every built element sharing this flag; unbuilt ones
             -- pick it up from flagValues when their tab opens
             applyFlagObjects(name, val, true)
+            -- nothing built to apply to, so the first build has to fire the
+            -- callback or the feature stays off with its toggle drawn on
+            if changed and not savedFlags[name] then
+                flagPending[name] = true
+            end
         end
     end
+end
+
+-- point the config folder at another namespace: RUI/<name>/Configs. nil or an
+-- empty string goes back to the shared RUI/Configs. an explicit name is used
+-- exactly as given, no owner claim, no -2 suffix. returns the folder in use
+function Library:SetConfigScope(name)
+    return applyConfigScope(name)
+end
+
+-- the scope name in use, nil when the folder is the shared RUI/Configs
+function Library:GetConfigScope()
+    return configScope
+end
+
+function Library:GetConfigFolder()
+    return CONFIG_FOLDER
 end
 
 function Library:SaveConfig(name)
@@ -1593,6 +1928,9 @@ function Library:SaveConfig(name)
 
     local ok = writeJson(cfgPath(clean), payload)
     if ok then
+        local names = readConfigIndex()
+        table.insert(names, clean)
+        writeConfigIndex(names)
         self:Notify("Config", "Saved \"" .. clean .. "\".", 3)
     else
         self:Notify("Config", "Cant write to disk here.", 4)
@@ -1615,6 +1953,9 @@ function Library:LoadConfig(name)
 
     if data.Theme and Theme.Themes[data.Theme] then
         Theme:SetTheme(data.Theme)
+        -- the theme also lives in ui.cfg; without this the next execute puts it
+        -- back to whatever the Customize tab saved last
+        queueUiStateSave()
     end
 
     unpackFlags(data.Flags)
@@ -1636,19 +1977,88 @@ function Library:DeleteConfig(name)
         if isfile(cfgPath(clean)) then del(cfgPath(clean)) end
     end)
     if ok then
+        local keep = {}
+        for _, name in ipairs(readConfigIndex()) do
+            if name ~= clean then table.insert(keep, name) end
+        end
+        writeConfigIndex(keep)
         self:Notify("Config", "Deleted \"" .. clean .. "\".", 3)
     end
     return ok
 end
 
+function Library:RenameConfig(oldName, newName)
+    local from = cleanCfgName(oldName)
+    local to = cleanCfgName(newName)
+    local del = delfile or deletefile
+    if not from or not isfile or not del then return false end
+    if not to then
+        self:Notify("Config", "That name has nothing usable in it.", 3)
+        return false
+    end
+    if to == from then return true end
+    if not isfile(cfgPath(from)) then
+        self:Notify("Config", "No config called \"" .. from .. "\".", 4)
+        return false
+    end
+    if isfile(cfgPath(to)) then
+        self:Notify("Config", "There is already a config called \"" .. to .. "\".", 4)
+        return false
+    end
+
+    -- read first: a copy of garbage is worse than a refused rename
+    local data = readJson(cfgPath(from))
+    if not data then
+        self:Notify("Config", "\"" .. from .. "\" is unreadable, not touching it.", 4)
+        return false
+    end
+    if not writeJson(cfgPath(to), data) then
+        self:Notify("Config", "Cant write to disk here.", 4)
+        return false
+    end
+    pcall(function() del(cfgPath(from)) end)
+
+    local keep = {}
+    for _, name in ipairs(readConfigIndex()) do
+        if name ~= from then table.insert(keep, name) end
+    end
+    table.insert(keep, to)
+    writeConfigIndex(keep)
+
+    self:Notify("Config", "Renamed \"" .. from .. "\" to \"" .. to .. "\".", 3)
+    return true
+end
+
+-- raw entry count from the last GetConfigs scan, so the UI can say whether the
+-- folder is invisible to the executor or just holds nothing it recognises
+local configListingLast = 0
+
 function Library:GetConfigs()
     local out = {}
+    local seen = {}
+    local rawCount = 0
+
+    local function add(name)
+        if type(name) ~= "string" or name == "" or seen[name] then return end
+        if not configExists(name) then return end
+        seen[name] = true
+        table.insert(out, name)
+    end
+
+    -- the index is the reliable half, the listing the fresh one
+    for _, name in ipairs(readConfigIndex()) do
+        add(name)
+    end
+
     local ok = pcall(function()
-        -- most executors give isfolder a bool and listfolder the files, but
-        -- some return the listing from isfolder directly. support both.
+        -- most executors give listfolder, synapse gives listfiles, a few hand the
+        -- listing back from isfolder. any of them can be absent, so try each
         local listing = nil
-        if listfolder then
+        if type(listfolder) == "function" then
             listing = listfolder(CONFIG_FOLDER)
+        end
+        if type(listing) ~= "table" and type(listfiles) == "function" then
+            listing = listfiles(CONFIG_FOLDER)
         end
         if type(listing) ~= "table" and isfolder then
             local got = isfolder(CONFIG_FOLDER)
@@ -1656,15 +2066,42 @@ function Library:GetConfigs()
         end
         if type(listing) ~= "table" then return end
         for _, file in ipairs(listing) do
-            local name = tostring(file):gsub("%.cfg$", "")
-            if name ~= "" then
-                table.insert(out, name)
+            rawCount = rawCount + 1
+            -- some execs hand back a full path, keep the file name only
+            local raw = tostring(file)
+            local name = raw:match("([^/\\]+)$") or raw
+            if name:lower():sub(-4) == ".cfg" then
+                add(name:sub(1, -5))
             end
         end
     end)
-    if not ok then return {} end
+    configListingLast = rawCount
+    if not ok then rawCount = -1 end
+
     table.sort(out)
+
+    -- fold whatever the listing taught us back into the index, but only when it
+    -- changed and only when we found something to write
+    local old = readConfigIndex()
+    table.sort(old)
+    local changed = #old ~= #out
+    if not changed then
+        for i = 1, #out do
+            if old[i] ~= out[i] then
+                changed = true
+                break
+            end
+        end
+    end
+    if changed and #out > 0 then
+        writeConfigIndex(out)
+    end
+
     return out
+end
+
+function Library:GetConfigListingCount()
+    return configListingLast
 end
 
 -- ============ modals ============
@@ -1686,6 +2123,8 @@ end
 
 -- opts: Title, Icon, Content, Confirm, Cancel, Danger, OnConfirm, CloseOnClickOutside
 -- button icons: ConfirmIcon, CancelIcon, NextIcon, BackIcon
+-- Field = {Text, Placeholder, Icon} adds one input row and hands its text to
+-- OnConfirm(value). Enter in the box runs the same confirm action
 -- or opts.Onboarding = { {Title, Icon, Content, Bullets, Image, Footer, OnEnter}, ... }
 -- onboarding turns the modal into a paged wizard. Pages is kept as an alias.
 -- CloseOnClickOutside defaults to true, set it false for forced-choice dialogs
@@ -1791,7 +2230,7 @@ function Library:Modal(opts)
     })
     Theme:Register(bodyTitle, "TextColor3", "Text")
     local function applyTitleIcon(name)
-        local id = name and ICONS[name]
+        local id = iconSpec(name)
         if not id then
             headerIcon.Visible = false
             bodyTitle.Size = UDim2.new(1, 0, 1, 0)
@@ -1970,6 +2409,11 @@ function Library:Modal(opts)
     end
 
     local renderPage, nextBtn, backBtn
+    -- set by renderPage when the current page asks for a text field, read by
+    -- the confirm path and by Enter inside the box
+    local fieldTextBox = nil
+    local confirmAction = nil
+    local confirmFired = false
 
     renderPage = function()
         -- fade the old page out while the card eases to the new height, then
@@ -2036,6 +2480,60 @@ function Library:Modal(opts)
         end
 
         addStagedText(page.Content, page.Image and 14 or 15, "SubText", 2)
+
+        -- optional single line input. the value comes back as the first argument
+        -- of OnConfirm, so a dialog can ask for a name without its own overlay
+        fieldTextBox = nil
+        if page.Field then
+            local f = page.Field
+            local fieldH = 34
+            local box = mk("Frame", {
+                Parent = staging,
+                Size = UDim2.new(1, 0, 0, fieldH),
+                BackgroundColor3 = Theme.Themes.Default.Container,
+                BorderSizePixel = 0,
+                LayoutOrder = 3
+            })
+            Theme:Register(box, "BackgroundColor3", "Container")
+            mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 6)})
+            Theme:Register(mk("UIStroke", {
+                Parent = box, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5
+            }), "Color", "Border")
+            local textPad = 12
+            if f.Icon then
+                mkIcon(f.Icon, box, 14, "SubText", {Position = UDim2.new(0, 10, 0.5, -7), ImageTransparency = 0.15})
+                textPad = 32
+            end
+            fieldTextBox = mk("TextBox", {
+                Parent = box,
+                Position = UDim2.new(0, textPad, 0, 0),
+                Size = UDim2.new(1, -textPad - 10, 1, 0),
+                BackgroundTransparency = 1,
+                Text = tostring(f.Text or ""),
+                PlaceholderText = tostring(f.Placeholder or ""),
+                PlaceholderColor3 = Theme.Themes.Default.SubText,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 13,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ClearTextOnFocus = false
+            })
+            Theme:Register(fieldTextBox, "TextColor3", "Text")
+            if f.MaxLength then
+                local max = math.floor(tonumber(f.MaxLength) or 0)
+                if max > 0 then fieldTextBox.MaxLength = max end
+            end
+            stagedH = stagedH + fieldH + 10
+            mtrack(fieldTextBox.FocusLost:Connect(function(enterPressed)
+                if enterPressed and confirmAction then
+                    pcall(confirmAction)
+                end
+            end))
+            task.defer(function()
+                if fieldTextBox and fieldTextBox.Parent then
+                    pcall(function() fieldTextBox:CaptureFocus() end)
+                end
+            end)
+        end
 
         if type(page.Bullets) == "table" then
             for i, line in ipairs(page.Bullets) do
@@ -2154,10 +2652,21 @@ function Library:Modal(opts)
             end
         end, false, opts.NextIcon or "arrow-right")
     else
+        -- clicking confirm and pressing Enter in the field both land here, and
+        -- only the first one counts. closeAfter is off because this closes it
+        confirmAction = function()
+            if confirmFired then return end
+            confirmFired = true
+            -- read before the teardown, the box may already be destroyed by the
+            -- time the callback runs
+            local value = fieldTextBox and fieldTextBox.Text or nil
+            shut()
+            if opts.OnConfirm then pcall(opts.OnConfirm, value) end
+        end
         if opts.Cancel then
             makeBtn(opts.Cancel, 1, nil, nil, true, opts.CancelIcon or "x")
         end
-        makeBtn(opts.Confirm or "Confirm", 2, opts.Danger and DANGER or Theme.Themes.Default.Accent, opts.OnConfirm, true, opts.ConfirmIcon or "check")
+        makeBtn(opts.Confirm or "Confirm", 2, opts.Danger and DANGER or Theme.Themes.Default.Accent, confirmAction, false, opts.ConfirmIcon or "check")
     end
 
     renderPage()
@@ -2599,21 +3108,69 @@ function Library:GameModal(opts)
     return card
 end
 
-function Library:Confirm(title, content, onConfirm)
+-- opts: Icon, Confirm, ConfirmIcon, Cancel, CancelIcon, Danger, Width,
+-- CloseOnClickOutside. Cancel = false drops the cancel button, so nil and
+-- false have to stay apart here
+function Library:Confirm(title, content, onConfirm, opts)
+    opts = opts or {}
+    local cancel = opts.Cancel
+    if cancel == nil then cancel = "Cancel" end
     return self:Modal({
         Title = title,
+        Icon = opts.Icon or "triangle-alert",
         Content = content,
-        Confirm = "Yes",
-        Cancel = "Cancel",
+        Width = opts.Width,
+        Confirm = opts.Confirm or "Yes",
+        ConfirmIcon = opts.ConfirmIcon or "check",
+        Cancel = cancel,
+        CancelIcon = opts.CancelIcon or "x",
+        Danger = opts.Danger,
+        CloseOnClickOutside = opts.CloseOnClickOutside,
         OnConfirm = onConfirm
     })
 end
 
-function Library:Alert(title, content)
+-- one text field dialog. opts: Title, Content, Icon, Text, Placeholder,
+-- FieldIcon, FieldMax, Confirm, ConfirmIcon, Cancel, CancelIcon, Danger, Width,
+-- OnConfirm(value). the value is whatever was in the box when it was accepted
+-- Icon / FieldIcon take a name from GetIcons(), a name from AddIcons, an
+-- rbxassetid:// url or a sheet table, same as every other icon slot. Cancel
+-- left nil keeps the Cancel button, Cancel = false removes it
+function Library:Prompt(opts)
+    opts = opts or {}
+    local cancel = opts.Cancel
+    if cancel == nil then cancel = "Cancel" end
+    return self:Modal({
+        Title = opts.Title or "Enter a value",
+        Icon = opts.Icon or "pencil",
+        Content = opts.Content,
+        Width = opts.Width,
+        Field = {
+            Text = opts.Text,
+            Placeholder = opts.Placeholder,
+            Icon = opts.FieldIcon or "file-text",
+            MaxLength = opts.FieldMax
+        },
+        Confirm = opts.Confirm or "Apply",
+        ConfirmIcon = opts.ConfirmIcon or "check",
+        Cancel = cancel,
+        CancelIcon = opts.CancelIcon or "x",
+        Danger = opts.Danger,
+        CloseOnClickOutside = opts.CloseOnClickOutside,
+        OnConfirm = opts.OnConfirm
+    })
+end
+
+-- opts: Icon, Confirm, ConfirmIcon, Width
+function Library:Alert(title, content, opts)
+    opts = opts or {}
     return self:Modal({
         Title = title,
+        Icon = opts.Icon or "info",
         Content = content,
-        Confirm = "Ok"
+        Width = opts.Width,
+        Confirm = opts.Confirm or "Ok",
+        ConfirmIcon = opts.ConfirmIcon or "check"
     })
 end
 
@@ -2628,6 +3185,333 @@ function Library:Onboarding(title, pages, onFinish)
         Cancel = "Close",
         OnConfirm = onFinish
     })
+end
+
+-- the discord card: banner, mark, the short story and one wide button. built
+-- from the same tokens as everything else so it reads as part of the hud
+function Library:DiscordCard(link)
+    link = link or "https://discord.com/invite/D9aNaPSpNw"
+    local parent = getModalGui()
+    local CARD_W = 340
+    local CARD_H = 326
+    local PAD = 20
+    local owned = {}
+    local closed = false
+    local function ctrack(x)
+        table.insert(owned, x)
+        return x
+    end
+
+    local overlay = mk("Frame", {
+        Parent = parent,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 100
+    })
+    ctrack(overlay)
+
+    local card = mk("CanvasGroup", {
+        Parent = overlay,
+        Size = UDim2.new(0, CARD_W, 0, CARD_H),
+        Position = UDim2.new(0.5, 0, 0.5, 12),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = Theme.Themes.Default.Container,
+        BorderSizePixel = 0,
+        GroupTransparency = 1,
+        ClipsDescendants = true,
+        Active = true,
+        ZIndex = 101
+    })
+    ctrack(card)
+    Theme:Register(card, "BackgroundColor3", "Container")
+    mk("UICorner", {Parent = card, CornerRadius = UDim.new(0, 14)})
+    local cardStroke = mk("UIStroke", {
+        Parent = card, Thickness = 1,
+        Color = Theme.Themes.Default.Border, Transparency = 1
+    })
+    Theme:Register(cardStroke, "Color", "Border")
+
+    -- close sits on the card, not the overlay: the outside press is the accidental
+    -- dismissal, this is the deliberate one
+    local closeBtn = mk("TextButton", {
+        Parent = card,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -10, 0, 10),
+        Size = UDim2.new(0, 26, 0, 26),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 105
+    })
+    Theme:Register(closeBtn, "BackgroundColor3", "Section")
+    mk("UICorner", {Parent = closeBtn, CornerRadius = UDim.new(0, 8)})
+    local closeGlyph = mkIcon("x", closeBtn, 14, "SubText", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        ImageTransparency = 0.15,
+        ZIndex = 106
+    })
+
+    -- banner: accent wash that dies into the card body, clipped by the corners
+    local banner = mk("Frame", {
+        Parent = card,
+        Size = UDim2.new(1, 0, 0, 96),
+        BackgroundColor3 = Theme.Themes.Default.Accent,
+        BorderSizePixel = 0
+    })
+    Theme:Register(banner, "BackgroundColor3", "Accent")
+    mk("UIGradient", {
+        Parent = banner,
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.6),
+            NumberSequenceKeypoint.new(0.55, 0.85),
+            NumberSequenceKeypoint.new(1, 1)
+        })
+    })
+
+    -- the app mark straddles the banner edge like a store card. the logo brings
+    -- its own plate, so the frame behind it is a ring only
+    local markRing = mk("Frame", {
+        Parent = card,
+        Size = UDim2.new(0, 64, 0, 64),
+        Position = UDim2.new(0, PAD, 0, 64),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 101
+    })
+    mk("UICorner", {Parent = markRing, CornerRadius = UDim.new(0, 16)})
+    Theme:Register(mk("UIStroke", {
+        Parent = markRing, Thickness = 1,
+        Color = Theme.Themes.Default.Border, Transparency = 0.45
+    }), "Color", "Border")
+    local mark = mk("ImageLabel", {
+        Parent = card,
+        Size = UDim2.new(0, 64, 0, 64),
+        Position = UDim2.new(0, PAD, 0, 64),
+        BackgroundTransparency = 1,
+        Image = FINWARE_LOGO,
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 102
+    })
+    mk("UICorner", {Parent = mark, CornerRadius = UDim.new(0, 16)})
+
+    -- phones get the same card scaled down rather than a card that hangs off
+    -- the bottom of the screen
+    local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1920, 1080)
+    if viewport.Y - 40 < CARD_H then
+        local cardScale = mk("UIScale", { Parent = card })
+        cardScale.Scale = math.max(0.78, (viewport.Y - 40) / CARD_H)
+    end
+
+    local nameRow = mk("Frame", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, 136),
+        Size = UDim2.new(1, -PAD * 2, 0, 24),
+        BackgroundTransparency = 1
+    })
+    mk("UIListLayout", {
+        Parent = nameRow,
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 7)
+    })
+    local nameLbl = mk("TextLabel", {
+        Parent = nameRow,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Text = "FinWare",
+        Font = Enum.Font.GothamBold,
+        TextSize = 19,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 1
+    })
+    Theme:Register(nameLbl, "TextColor3", "Text")
+    mkIcon("badge-check", nameRow, 15, "Accent", {
+        LayoutOrder = 2,
+        ImageTransparency = 0.1
+    })
+
+    -- one line of facts, no fake live counters: the invite api is the only way
+    -- those numbers would be true and this card does not call it
+    local dot = Color3.fromRGB(95, 211, 122)
+    local statsLbl = mk("TextLabel", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, 164),
+        Size = UDim2.new(1, -PAD * 2, 0, 16),
+        BackgroundTransparency = 1,
+        RichText = true,
+        Text = string.format(
+            '<font color="#%02X%02X%02X">●</font>  New release   ·   Est. November 2026',
+            math.floor(dot.R * 255), math.floor(dot.G * 255), math.floor(dot.B * 255)),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left
+    })
+    Theme:Register(statsLbl, "TextColor3", "SubText")
+
+    local bodyLbl = mk("TextLabel", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, 188),
+        Size = UDim2.new(1, -PAD * 2, 0, 66),
+        BackgroundTransparency = 1,
+        Text = "FinWare is still new. Chess helpers for RoChess and Chess Duels are live and BloxChess just landed. Keys, updates and fixes get posted in the server first.",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 13,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top
+    })
+    Theme:Register(bodyLbl, "TextColor3", "SubText")
+
+    -- hairline keeps the button from floating in the paragraph above it
+    Theme:Register(mk("Frame", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, CARD_H - 68),
+        Size = UDim2.new(1, -PAD * 2, 0, 1),
+        BackgroundColor3 = Theme.Themes.Default.Border,
+        BorderSizePixel = 0,
+        BackgroundTransparency = 0.65
+    }), "BackgroundColor3", "Border")
+
+    local joinBtn = mk("TextButton", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, CARD_H - 56),
+        Size = UDim2.new(1, -PAD * 2, 0, 36),
+        BackgroundColor3 = Theme.Themes.Default.Accent,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false
+    })
+    Theme:Register(joinBtn, "BackgroundColor3", "Accent")
+    mk("UICorner", {Parent = joinBtn, CornerRadius = UDim.new(0, 9)})
+    local joinRow = mk("Frame", {
+        Parent = joinBtn,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1
+    })
+    mk("UIListLayout", {
+        Parent = joinRow,
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        Padding = UDim.new(0, 8)
+    })
+    local joinIcon = mkIcon("discord", joinRow, 14, "Background", {
+        LayoutOrder = 1,
+        ImageTransparency = 0.05
+    })
+    local joinLbl = mk("TextLabel", {
+        Parent = joinRow,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Text = "Join the Discord",
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 2
+    })
+    Theme:Register(joinLbl, "TextColor3", "Background")
+
+    local function close()
+        if closed then return end
+        closed = true
+        for _, c in ipairs(owned) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(owned)
+        tween(overlay, {BackgroundTransparency = 1}, 0.18)
+        tween(card, {
+            GroupTransparency = 1,
+            Position = UDim2.new(0.5, 0, 0.5, 10)
+        }, 0.18, Enum.EasingStyle.Quad)
+        tween(cardStroke, {Transparency = 1}, 0.18)
+        task.delay(0.22, function()
+            if overlay and overlay.Parent then overlay:Destroy() end
+        end)
+    end
+
+    -- bounds check instead of trusting which gui ate the click: a press on the
+    -- card body must not dismiss it, only a press outside
+    ctrack(overlay.InputBegan:Connect(function(input)
+        local t = input.UserInputType
+        if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
+        local pos = input.Position
+        local cp, cs = card.AbsolutePosition, card.AbsoluteSize
+        if pos.X >= cp.X and pos.X <= cp.X + cs.X
+            and pos.Y >= cp.Y and pos.Y <= cp.Y + cs.Y then
+            return
+        end
+        close()
+    end))
+    ctrack(UserInputService.InputBegan:Connect(function(input, sunk)
+        if sunk then return end
+        if input.KeyCode == Enum.KeyCode.Escape then close() end
+    end))
+    ctrack(closeBtn.MouseEnter:Connect(function()
+        tween(closeBtn, {BackgroundTransparency = 0.4}, 0.14)
+        if closeGlyph then tween(closeGlyph, {ImageTransparency = 0}, 0.14) end
+    end))
+    ctrack(closeBtn.MouseLeave:Connect(function()
+        tween(closeBtn, {BackgroundTransparency = 1}, 0.14)
+        if closeGlyph then tween(closeGlyph, {ImageTransparency = 0.15}, 0.14) end
+    end))
+    ctrack(closeBtn.MouseButton1Click:Connect(close))
+
+    -- accent buttons in the lib lerp their own accent for hover and click
+    local joinBase = Theme.Themes.Default.Accent
+    local joinHover = joinBase:Lerp(Color3.new(1, 1, 1), 0.15)
+    local joinClick = joinBase:Lerp(Color3.new(0, 0, 0), 0.15)
+    ctrack(joinBtn.MouseEnter:Connect(function()
+        tween(joinBtn, {BackgroundColor3 = joinHover}, 0.2)
+    end))
+    ctrack(joinBtn.MouseLeave:Connect(function()
+        tween(joinBtn, {BackgroundColor3 = joinBase}, 0.2)
+    end))
+    ctrack(joinBtn.MouseButton1Down:Connect(function()
+        tween(joinBtn, {BackgroundColor3 = joinClick}, 0.1)
+    end))
+    ctrack(joinBtn.MouseButton1Up:Connect(function()
+        tween(joinBtn, {BackgroundColor3 = joinHover}, 0.1)
+    end))
+    -- the card stays put: the button reports what the executor could actually do
+    -- and holds that answer long enough to read before it resets
+    local baseLabel = joinLbl.Text
+    local joinBusy = false
+    ctrack(joinBtn.MouseButton1Click:Connect(function()
+        if joinBusy then return end
+        joinBusy = true
+        local result = openExternalLink(link)
+        if result == "browser" then
+            joinLbl.Text = "Opening Discord..."
+        elseif result == "clip" then
+            joinLbl.Text = "Invite copied"
+            if joinIcon then joinIcon.Image = ICONS["check"] end
+        else
+            joinLbl.Text = "Invite: D9aNaPSpNw"
+        end
+        task.delay(2, function()
+            if not joinLbl.Parent then return end
+            joinLbl.Text = baseLabel
+            if joinIcon then joinIcon.Image = ICONS["discord"] end
+            joinBusy = false
+        end)
+    end))
+
+    -- fade and lift in one beat, no bounce: the card is a notice, not an event
+    tween(overlay, {BackgroundTransparency = 0.55}, 0.24, Enum.EasingStyle.Quad)
+    tween(cardStroke, {Transparency = 0.5}, 0.28)
+    tween(card, {
+        GroupTransparency = 0,
+        Position = UDim2.new(0.5, 0, 0.5, 0)
+    }, 0.3, Enum.EasingStyle.Quint)
 end
 
 function Library:ResetAll()
@@ -2645,12 +3529,55 @@ _G.__RUI_Cleanup = function() -- cleanup for next exec
     end
 end
 
+-- hand the header clock an expiry in unix seconds (0 = lifetime key, nil =
+-- nothing handed over). millisecond stamps are accepted too and folded to
+-- seconds. open windows pick it up on the next tick; a single window can also
+-- be set with window:SetKeyTime(exp). the loader sets
+-- getgenv().FinWareKeyExpiry and every window reads that as well, so a key
+-- system does not have to touch this
+function Library:SetKeyTime(expires)
+    local n = tonumber(expires)
+    if n and n > 1e12 then n = math.floor(n / 1000) end
+    self.KeyExpires = n
+    if self.Windows then
+        for _, w in ipairs(self.Windows) do
+            if type(w) == "table" and type(w.SetKeyTime) == "function" then
+                w:SetKeyTime(n)
+            end
+        end
+    end
+end
+
 function Library:CreateWindow(options)
     options = options or {}
     -- Unload sets this so repeated unloads no-op. a fresh window means a fresh
     -- session, so flip it back here instead of leaving auto-load dead
     self.Unloaded = false
     local title = options.Title or "RUI"
+
+    -- every script that loads the lib gets its own config folder, so two
+    -- scripts do not overwrite each other's saved setups. explicit wins, then
+    -- the env var, then the calling script. the window title is not part of
+    -- this: it is display text and two scripts can share it. nothing
+    -- detectable leaves the shared RUI/Configs alone
+    if options.ConfigScope ~= nil then
+        applyConfigScope(options.ConfigScope)
+    elseif not configScope then
+        local genv = getgenv and getgenv() or nil
+        local forced = nil
+        if genv and type(genv.RUI_CONFIG_SCOPE) == "string" and genv.RUI_CONFIG_SCOPE ~= "" then
+            forced = genv.RUI_CONFIG_SCOPE
+        end
+        if forced then
+            applyConfigScope(forced)
+        else
+            local id, nm = scriptIdentity()
+            local clean = nm and cleanScopeName(nm) or nil
+            -- claimScope returns nil when a dozen ids already hold the name,
+            -- same outcome as no name at all: the shared folder
+            applyConfigScope(clean and claimScope(clean, id) or nil)
+        end
+    end
 
     -- set while the key gate is up so the window keybind/escape stop working
     local gateActive = false
@@ -2911,15 +3838,21 @@ function Library:CreateWindow(options)
     local minBtn, minVisual = makeTrafficLight(trafficContainer, Color3.fromRGB(255, 189, 46), 20, "Minimize")
     local maxBtn, maxVisual = makeTrafficLight(trafficContainer, Color3.fromRGB(39, 201, 63), 40, "Maximize")
 
+    -- the right side of the header is spoken for (key clock + discord), so the
+    -- title stops short of it instead of running underneath
+    local HEADER_PAD = 12
+    local KEY_CLOCK_W = 88
+    local HEADER_DISCORD_W = 88
     local titleLbl = mk("TextLabel", {
         Parent = topbar,
-        Size = UDim2.new(1, -84, 1, 0),
+        Size = UDim2.new(1, -(74 + KEY_CLOCK_W + 8 + HEADER_DISCORD_W + HEADER_PAD + 8), 1, 0),
         Position = UDim2.new(0, 74, 0, -1),
         BackgroundTransparency = 1,
         Text = title,
         Font = Enum.Font.GothamBold,
         TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
     })
     Theme:Register(titleLbl, "TextColor3", "Text")
 
@@ -2945,7 +3878,7 @@ function Library:CreateWindow(options)
         Minimized = false,
         Hidden = false,
         Maximized = false,
-        UserOpacity = 0.1,
+        UserOpacity = savedUi.Opacity,
         DefaultSize = size,
         DefaultPosition = UDim2.new(0.5, 0, 0.5, 0),
         DefaultMaximized = false,
@@ -2954,6 +3887,195 @@ function Library:CreateWindow(options)
         nextOrder = 10,
         switching = false
     }
+
+    -- ---- header right: key clock, then the discord invite ----
+    -- the clock shows a real remaining time, not a decorative zero: the loader
+    -- writes getgenv().FinWareKeyExpiry from the mint response (keyExpires, unix
+    -- seconds, 0 for a lifetime key) and every window reads it once a second.
+    -- window:SetKeyTime(exp) and RUI:SetKeyTime(exp) still work for a manual
+    -- hand-off.
+    local DISCORD_INVITE = "https://discord.com/invite/D9aNaPSpNw"
+
+    local keyChip = mk("Frame", {
+        Parent = topbar,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -(HEADER_PAD + HEADER_DISCORD_W + 8), 0.5, 0),
+        Size = UDim2.new(0, KEY_CLOCK_W, 0, 24),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BorderSizePixel = 0
+    })
+    Theme:Register(keyChip, "BackgroundColor3", "Section")
+    mk("UICorner", { Parent = keyChip, CornerRadius = UDim.new(0, 7) })
+    Theme:Register(mk("UIStroke", {
+        Parent = keyChip,
+        Thickness = 1,
+        Color = Theme.Themes.Default.Border,
+        Transparency = 0.5
+    }), "Color", "Border")
+    local keyRow = mk("Frame", {
+        Parent = keyChip,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1
+    })
+    mk("UIListLayout", {
+        Parent = keyRow,
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        Padding = UDim.new(0, 5)
+    })
+    local keyIcon = mkIcon("clock", keyRow, 12, "SubText", {
+        LayoutOrder = 1,
+        ImageTransparency = 0.15
+    })
+    local keyLbl = mk("TextLabel", {
+        Parent = keyRow,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Text = "00:00:00",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 2
+    })
+    Theme:Register(keyLbl, "TextColor3", "SubText")
+
+    -- a millisecond stamp is 13 digits, a second stamp 10. take either, reject
+    -- anything that is not a number so a bad hand-off cannot paint nonsense
+    local function normaliseExpiry(v)
+        local n = tonumber(v)
+        if not n or n ~= n then return nil end
+        if n > 1e12 then n = math.floor(n / 1000) end
+        return n
+    end
+
+    -- window first, then the library, then getgenv().FinWareKeyExpiry which the
+    -- loader writes straight off the mint response. nil means nothing was handed
+    -- over, 0 means the key service called it a lifetime key
+    local function clockExpiry()
+        local exp = windowObj.KeyExpires
+        if exp == nil then exp = Library.KeyExpires end
+        if exp == nil then
+            local ok, genvRef = pcall(function()
+                return getgenv and getgenv() or _G
+            end)
+            if ok and type(genvRef) == "table" then
+                exp = genvRef.FinWareKeyExpiry
+            end
+        end
+        return normaliseExpiry(exp)
+    end
+
+    local function paintClock()
+        local exp = clockExpiry()
+        local now = os.time()
+        local text, col
+        if exp == nil then
+            text = "00:00:00"
+            col = Theme.Themes.Default.SubText
+        elseif exp <= 0 then
+            -- the key service said this key never expires
+            text = "LIFETIME"
+            col = Theme.Themes.Default.SubText
+        elseif exp <= now then
+            text = "EXPIRED"
+            col = DANGER
+        else
+            local left = exp - now
+            text = string.format("%02d:%02d:%02d",
+                math.floor(left / 3600),
+                math.floor((left % 3600) / 60),
+                left % 60)
+            col = left <= 60 and DANGER or Theme.Themes.Default.SubText
+        end
+        -- one property write per second is cheap, but a hidden window waking on a
+        -- whole-second tick does not need to touch an unchanged label
+        if keyLbl.Text ~= text then keyLbl.Text = text end
+        keyLbl.TextColor3 = col
+        if keyIcon then keyIcon.ImageColor3 = col end
+    end
+
+    function windowObj:SetKeyTime(expires)
+        windowObj.KeyExpires = normaliseExpiry(expires)
+        paintClock()
+    end
+
+    -- one second is all the clock needs, heartbeat keeps it cheap and tracked
+    local clockAcc = 0
+    track(RunService.Heartbeat:Connect(function(dt)
+        clockAcc = clockAcc + dt
+        if clockAcc < 1 then return end
+        clockAcc = 0
+        paintClock()
+    end))
+    paintClock()
+
+    local headerDiscord = mk("TextButton", {
+        Parent = topbar,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -HEADER_PAD, 0.5, 0),
+        Size = UDim2.new(0, HEADER_DISCORD_W, 0, 24),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false
+    })
+    Theme:Register(headerDiscord, "BackgroundColor3", "Section")
+    mk("UICorner", { Parent = headerDiscord, CornerRadius = UDim.new(0, 7) })
+    local headerDiscordStroke = mk("UIStroke", {
+        Parent = headerDiscord,
+        Thickness = 1,
+        Color = Theme.Themes.Default.Border,
+        Transparency = 0.5
+    })
+    Theme:Register(headerDiscordStroke, "Color", "Border")
+    local headerDiscordRow = mk("Frame", {
+        Parent = headerDiscord,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1
+    })
+    mk("UIListLayout", {
+        Parent = headerDiscordRow,
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        Padding = UDim.new(0, 6)
+    })
+    mkIcon("discord", headerDiscordRow, 12, "Text", {
+        LayoutOrder = 1,
+        ImageTransparency = 0.15
+    })
+    local headerDiscordLbl = mk("TextLabel", {
+        Parent = headerDiscordRow,
+        Size = UDim2.new(0, 52, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "Discord",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        LayoutOrder = 2
+    })
+    Theme:Register(headerDiscordLbl, "TextColor3", "Text")
+    -- same press feel as the lib buttons: Section -> Hover -> Click, 0.1s down
+    track(headerDiscord.MouseEnter:Connect(function()
+        tween(headerDiscord, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.2)
+        tween(headerDiscordStroke, {Transparency = 0}, 0.2)
+    end))
+    track(headerDiscord.MouseLeave:Connect(function()
+        tween(headerDiscord, {BackgroundColor3 = Theme.Themes.Default.Section}, 0.2)
+        tween(headerDiscordStroke, {Transparency = 0.5}, 0.2)
+    end))
+    track(headerDiscord.MouseButton1Down:Connect(function()
+        tween(headerDiscord, {BackgroundColor3 = Theme.Themes.Default.Click}, 0.1)
+    end))
+    track(headerDiscord.MouseButton1Up:Connect(function()
+        tween(headerDiscord, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.1)
+    end))
+    track(headerDiscord.MouseButton1Click:Connect(function()
+        Library:DiscordCard(DISCORD_INVITE)
+    end))
 
     -- one place that hides/shows the whole window, the close button, escape, the
     -- keybind and :Toggle all go through here so they cant drift apart.
@@ -2989,6 +4111,11 @@ function Library:CreateWindow(options)
     -- callback that only runs later still has to see the key exist
 
     local keyHintChip = nil
+    -- the sidebar collapses to zero height when the window is minimized, so the
+    -- hint would land on the traffic lights. assigned with the hint itself, used
+    -- by minimize, reset and config load so the two never disagree
+    local keyHintBox = nil
+    local syncMinimizedUi
 
     function windowObj:SetKeybind(keyCode)
         windowObj.Keybind = keyCode or windowObj.Keybind
@@ -3029,6 +4156,7 @@ function Library:CreateWindow(options)
             tween(canvasGroup, {Size = windowObj.PreMinSize or size}, 0.4, Enum.EasingStyle.Quint)
             dragBar.Visible = true
         end
+        syncMinimizedUi()
     end))
 
     track(maxBtn.MouseButton1Click:Connect(function()
@@ -3112,6 +4240,7 @@ function Library:CreateWindow(options)
             HorizontalAlignment = Enum.HorizontalAlignment.Center,
             Padding = UDim.new(0, 7)
         })
+        keyHintBox = keyHint
         keyHintChip = mk("TextLabel", {
             Parent = keyHint,
             LayoutOrder = 1,
@@ -3141,6 +4270,15 @@ function Library:CreateWindow(options)
             TextXAlignment = Enum.TextXAlignment.Left
         })
         Theme:Register(keyHintTail, "TextColor3", "SubText")
+    end
+
+    -- collapsed to a 40px bar the two columns still paint (and still take
+    -- clicks) past the edge, so the bar keeps only its header
+    function syncMinimizedUi()
+        local minimized = windowObj.Minimized
+        if keyHintBox then keyHintBox.Visible = not minimized end
+        if tabContainer then tabContainer.Visible = not minimized end
+        if contentContainer then contentContainer.Visible = not minimized end
     end
 
     contentContainer = mk("Frame", {
@@ -3559,16 +4697,7 @@ function Library:CreateWindow(options)
             
             for i, secDef in ipairs(tabObj.SectionDefs) do
                 if i > 1 then
-                    local sep = mk("Frame", {
-                        Parent = scroll,
-                        Size = UDim2.new(1, -20, 0, 4),
-                        BackgroundTransparency = 0,
-                        BorderSizePixel = 0,
-                        LayoutOrder = (i - 1) * 2
-                    })
-                    Theme:Register(sep, "BackgroundColor3", "Accent")
-                    mk("UICorner", {Parent = sep, CornerRadius = UDim.new(1, 0)})
-                    addShadow(sep, 0.5, 4)
+                    addCardSeparator(scroll, (i - 1) * 2)
                 end
                 local secFrame = mk("Frame", {
                     Parent = scroll,
@@ -4269,74 +5398,88 @@ function Library:CreateWindow(options)
                             activeDropdown = nil
                         end
                         
-                        for i, item in ipairs(dpItems) do
-                            local opt = mk("TextButton", {
-                                Parent = listFrame,
-                                Size = UDim2.new(1, -4, 0, optHeight),
-                                BackgroundTransparency = 1,
-                                Text = "  " .. item,
-                                Font = Enum.Font.GothamMedium,
-                                TextSize = 13,
-                                TextXAlignment = Enum.TextXAlignment.Left,
-                                TextTruncate = Enum.TextTruncate.AtEnd,
-                                AutoButtonColor = false
-                            })
-                            mk("UICorner", {Parent = opt, CornerRadius = UDim.new(0, 4)})
-                            Theme:Register(opt, "TextColor3", "SubText")
-
-                            local optCheck = mk("TextLabel", {
-                                Parent = opt,
-                                Size = UDim2.new(0, 16, 1, 0),
-                                Position = UDim2.new(1, -18, 0, 0),
-                                BackgroundTransparency = 1,
-                                Text = "✓",
-                                Font = Enum.Font.GothamBold,
-                                TextSize = 12,
-                                TextXAlignment = Enum.TextXAlignment.Center,
-                                Visible = false,
-                                ZIndex = 2
-                            })
-                            Theme:Register(optCheck, "TextColor3", "Accent")
-                            if dValue == item then
-                                optCheck.Visible = true
-                                opt.TextColor3 = Theme.Themes.Default.Text
+                        -- the list is rebuilt from dpItems, so the contents can be
+                        -- swapped after the element is built without reopening the tab
+                        local function paintSelection()
+                            box.Text = " " .. tostring(dValue or "Select...")
+                            for _, data in ipairs(optionBtns) do
+                                local on = data.Item == dValue
+                                data.Check.Visible = on
+                                data.Btn.TextColor3 = on and Theme.Themes.Default.Text or Theme.Themes.Default.SubText
+                                Theme:Register(data.Btn, "TextColor3", on and "Text" or "SubText")
                             end
-
-                            track(opt.MouseEnter:Connect(function()
-                                opt.TextColor3 = Theme.Themes.Default.Text
-                                opt.BackgroundColor3 = Theme.Themes.Default.Hover
-                                tween(opt, {BackgroundTransparency = 0}, 0.2)
-                            end))
-                            track(opt.MouseLeave:Connect(function()
-                                if dValue ~= item then
-                                    opt.TextColor3 = Theme.Themes.Default.SubText
-                                end
-                                tween(opt, {BackgroundTransparency = 1}, 0.2)
-                            end))
-
-                            track(opt.MouseButton1Click:Connect(function()
-                                if touchDragged() then return end
-                                dValue = item
-                                box.Text = " " .. item
-                                 for _, data in ipairs(optionBtns) do
-                                     data.Btn.TextColor3 = Theme.Themes.Default.SubText
-                                     Theme:Register(data.Btn, "TextColor3", "SubText")
-                                     data.Check.Visible = false
-                                 end
-                                 opt.TextColor3 = Theme.Themes.Default.Text
-                                 Theme:Register(opt, "TextColor3", "Text")
-                                 optCheck.Visible = true
-                                Library:SafeCallback(compDef.Callback, dValue)
-                                storeFlag(compDef.Flag, dValue)
-
-                                expanded = false
-                                activeDropdown = nil
-                                tween(dpFrame, {Size = UDim2.new(1, 0, 0, dpHeight)}, 0.25, Enum.EasingStyle.Quint)
-                                tween(icon, {Rotation = 0}, 0.2)
-                                tween(boxStroke, {Transparency = 0.5}, 0.2)
-                            end))
-                            table.insert(optionBtns, {Btn = opt, Check = optCheck, Item = item})
                         end
+
+                        local function renderOptions()
+                            for _, data in ipairs(optionBtns) do
+                                if data.Btn and data.Btn.Parent then
+                                    data.Btn:Destroy()
+                                end
+                            end
+                            optionBtns = {}
+                            dpItems = compDef.Items or {}
+                            listFrame.CanvasSize = UDim2.new(0, 0, 0, #dpItems * (optHeight + 2))
+                            for _, item in ipairs(dpItems) do
+                                local opt = mk("TextButton", {
+                                    Parent = listFrame,
+                                    Size = UDim2.new(1, -4, 0, optHeight),
+                                    BackgroundTransparency = 1,
+                                    Text = "  " .. item,
+                                    Font = Enum.Font.GothamMedium,
+                                    TextSize = 13,
+                                    TextXAlignment = Enum.TextXAlignment.Left,
+                                    TextTruncate = Enum.TextTruncate.AtEnd,
+                                    AutoButtonColor = false
+                                })
+                                mk("UICorner", {Parent = opt, CornerRadius = UDim.new(0, 4)})
+                                Theme:Register(opt, "TextColor3", "SubText")
+
+                                local optCheck = mk("TextLabel", {
+                                    Parent = opt,
+                                    Size = UDim2.new(0, 16, 1, 0),
+                                    Position = UDim2.new(1, -18, 0, 0),
+                                    BackgroundTransparency = 1,
+                                    Text = "✓",
+                                    Font = Enum.Font.GothamBold,
+                                    TextSize = 12,
+                                    TextXAlignment = Enum.TextXAlignment.Center,
+                                    Visible = false,
+                                    ZIndex = 2
+                                })
+                                Theme:Register(optCheck, "TextColor3", "Accent")
+
+                                track(opt.MouseEnter:Connect(function()
+                                    opt.TextColor3 = Theme.Themes.Default.Text
+                                    opt.BackgroundColor3 = Theme.Themes.Default.Hover
+                                    tween(opt, {BackgroundTransparency = 0}, 0.2)
+                                end))
+                                track(opt.MouseLeave:Connect(function()
+                                    if dValue ~= item then
+                                        opt.TextColor3 = Theme.Themes.Default.SubText
+                                    end
+                                    tween(opt, {BackgroundTransparency = 1}, 0.2)
+                                end))
+
+                                track(opt.MouseButton1Click:Connect(function()
+                                    if touchDragged() then return end
+                                    dValue = item
+                                    paintSelection()
+                                    Library:SafeCallback(compDef.Callback, dValue)
+                                    storeFlag(compDef.Flag, dValue)
+
+                                    expanded = false
+                                    activeDropdown = nil
+                                    tween(dpFrame, {Size = UDim2.new(1, 0, 0, dpHeight)}, 0.25, Enum.EasingStyle.Quint)
+                                    tween(icon, {Rotation = 0}, 0.2)
+                                    tween(boxStroke, {Transparency = 0.5}, 0.2)
+                                end))
+                                table.insert(optionBtns, {Btn = opt, Check = optCheck, Item = item})
+                            end
+                            paintSelection()
+                            RefreshLayout()
+                        end
+
+                        renderOptions()
                         
                         track(box.MouseButton1Click:Connect(function()
                             if touchDragged() then return end
@@ -4363,17 +5506,30 @@ function Library:CreateWindow(options)
                              Set = function(self, val, silent)
                                  dValue = val
                                  self.Value = val
-                                 box.Text = " " .. tostring(val or "Select...")
-                                 for _, data in ipairs(optionBtns) do
-                                     local on = data.Item == val
-                                     data.Check.Visible = on
-                                     data.Btn.TextColor3 = on and Theme.Themes.Default.Text or Theme.Themes.Default.SubText
-                                     Theme:Register(data.Btn, "TextColor3", on and "Text" or "SubText")
-                                 end
+                                 paintSelection()
                                  if not silent then
                                      Library:SafeCallback(compDef.Callback, val)
                                  end
                                  storeFlag(compDef.Flag, val, silent)
+                             end,
+                             -- swap the visible list without rebuilding the tab.
+                             -- keepValue leaves a selection that is gone alone
+                             SetItems = function(self, newItems, keepValue)
+                                 compDef.Items = newItems or {}
+                                 renderOptions()
+                                 local found = false
+                                 for _, item in ipairs(dpItems) do
+                                     if item == dValue then
+                                         found = true
+                                         break
+                                     end
+                                 end
+                                 if not found and not keepValue then
+                                     dValue = dpItems[1]
+                                     self.Value = dValue
+                                     paintSelection()
+                                     storeFlag(compDef.Flag, dValue, true)
+                                 end
                              end
                         }
                         if compDef.Flag then registerFlagObject(compDef.Flag, flagObj) end
@@ -4719,7 +5875,18 @@ function Library:CreateWindow(options)
                 if not flagName then flagName = nextFlag() end
                 registerFlag(flagName, default, "Dropdown")
                 local h = stateHandle(flagName, default, "Dropdown")
-                table.insert(secDef.Components, {Type = "Dropdown", Name = a, Items = items, Default = default, Callback = callback, Flag = flagName, Icon = iconName})
+                local compDef = {Type = "Dropdown", Name = a, Items = items, Default = default, Callback = callback, Flag = flagName, Icon = iconName}
+                table.insert(secDef.Components, compDef)
+                -- replace the option list while the tab is already open. an
+                -- unbuilt tab just picks the new list up when it builds
+                function h:SetItems(newItems, keepValue)
+                    compDef.Items = newItems or {}
+                    for _, obj in ipairs(savedFlags[flagName] or {}) do
+                        if type(obj.SetItems) == "function" then
+                            pcall(obj.SetItems, obj, compDef.Items, keepValue)
+                        end
+                    end
+                end
                 return h
             end
             
@@ -5051,20 +6218,8 @@ if tabObj.Background then
         Theme:Register(welcomeDivider, "BackgroundColor3", "Border")
 
 
-        local function addHomeSeparator(order)
-            local sep = mk("Frame", {
-                Parent = scroll,
-                Size = UDim2.new(1, -20, 0, 3),
-                BackgroundTransparency = 0,
-                BorderSizePixel = 0,
-                LayoutOrder = order
-            })
-            Theme:Register(sep, "BackgroundColor3", "Accent")
-            sep.BackgroundTransparency = 0.35
-            mk("UICorner", {Parent = sep, CornerRadius = UDim.new(1, 0)})
-        end
-        addHomeSeparator(2)
-        addHomeSeparator(4)
+        addCardSeparator(scroll, 2)
+        addCardSeparator(scroll, 4)
 
         -- script info card, header sits beside its icon instead of above it
         local infoFrame = mk("Frame", {
@@ -5149,12 +6304,32 @@ if tabObj.Background then
 
         windowObj.infoBox = scriptInfoBox
 
-        -- creator card: who made this and how to reach them
+        local function RefreshHomeLayout()
+            welcomeFrame.Size = UDim2.new(1, -20, 0, welcomeLayout.AbsoluteContentSize.Y + 36)
+            infoFrame.Size = UDim2.new(1, -20, 0, infoLayout.AbsoluteContentSize.Y + 28)
+            scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
+        end
+        tabObj.RefreshLayout = RefreshHomeLayout
+        track(scriptInfoBox:GetPropertyChangedSignal("Size"):Connect(function()
+            if tabObj and tabObj.RefreshLayout then
+                task.defer(tabObj.RefreshLayout)
+            end
+        end))
+
+        tabObj.ContentRoot = canvasGroup
+        tabObj.ContentLayout = layout
+
+        RefreshHomeLayout()
+    end
+    
+    -- creator card, shared by the about tab. same copy and contacts it carried on
+    -- Home, just laid out by the caller now
+    local function BuildCreatorCard(parent, layoutOrder)
         local creatorFrame = mk("Frame", {
-            Parent = scroll,
-            Size = UDim2.new(1, -20, 0, 0),
+            Parent = parent,
+            Size = UDim2.new(1, 0, 0, 0),
             BackgroundTransparency = 0,
-            LayoutOrder = 5
+            LayoutOrder = layoutOrder or 1
         })
         Theme:Register(creatorFrame, "BackgroundColor3", "Section")
         mk("UICorner", {Parent = creatorFrame, CornerRadius = UDim.new(0, 12)})
@@ -5259,7 +6434,7 @@ if tabObj.Background then
             SortOrder = Enum.SortOrder.LayoutOrder,
             Padding = UDim.new(0, 6)
         })
-        local function addContact(iconName, label, value, order, copyValue, soon)
+        local function addContact(iconName, label, value, order, copyValue)
             local row = mk("Frame", {
                 Parent = contactFrame,
                 Size = UDim2.new(1, 0, 0, 26),
@@ -5291,7 +6466,7 @@ if tabObj.Background then
                 TextSize = 12,
                 TextXAlignment = Enum.TextXAlignment.Left
             })
-            Theme:Register(val, "TextColor3", soon and "SubText" or "Text")
+            Theme:Register(val, "TextColor3", "Text")
 
             local copyBtn = mk("TextButton", {
                 Parent = row,
@@ -5318,36 +6493,358 @@ if tabObj.Background then
             end))
             track(copyBtn.MouseButton1Click:Connect(function()
                 if touchDragged() then return end
-                if soon then
-                    notifs:Notify("Discord Server", "Itll be available soon.", 3)
-                    return
-                end
                 local ok = copyToClipboard(copyValue)
-                notifs:Notify("Copied", ok and "Discord contact copied." or "Couldnt copy that.", 3)
+                notifs:Notify("Copied", ok and (label .. " copied.") or "Couldnt copy that.", 3)
             end))
         end
-        addContact("discord", "Discord", "@wtf_renn", 1, "https://discord.com/users/619377179318288384", false)
-        addContact("bot", "Discord Server", "Soon", 2, nil, true)
+        addContact("discord", "Discord", "@wtf_renn", 1, "https://discord.com/users/619377179318288384")
+        addContact("bot", "Discord Server", (DISCORD_INVITE:gsub("https://", "")), 2, DISCORD_INVITE)
 
-        local function RefreshHomeLayout()
-            welcomeFrame.Size = UDim2.new(1, -20, 0, welcomeLayout.AbsoluteContentSize.Y + 36)
-            infoFrame.Size = UDim2.new(1, -20, 0, infoLayout.AbsoluteContentSize.Y + 28)
-            creatorFrame.Size = UDim2.new(1, -20, 0, creatorLayout.AbsoluteContentSize.Y + 28)
+        return creatorFrame, creatorLayout
+    end
+
+    -- the changelog the About tab renders, newest first. nothing in this file ships
+    -- without an entry here, see the note in the header
+    local RUI_VERSION = "v2.7"
+    local RUI_CHANGELOG = {
+        {
+            Version = "v2.7",
+            Date = "12/01",
+            Groups = {
+                {Name = "Config", Items = {
+                    "The window Title no longer picks the config folder. It is display text, and several scripts can carry the same one.",
+                    "Scope order is now CreateWindow{ConfigScope}, then getgenv().RUI_CONFIG_SCOPE, then the calling script name, then the shared RUI/Configs.",
+                    "Scripts that resolve to the same name stay apart: the first to open a folder writes owner.json with its script id, a different id takes <name>-2 up to -12.",
+                    "The id is the script Name plus GetFullName, so four scripts all called FinWare still land in four folders. No getcallingscript at all means the plain name is shared.",
+                    "writeJson now creates the parent of whatever path it is handed, not just the config folder."
+                }}
+            }
+        },
+        {
+            Version = "v2.6",
+            Date = "12/01",
+            Groups = {
+                {Name = "Config", Items = {
+                    "Configs live in RUI/<scope>/Configs, one folder per script, so two scripts never share a saved setup.",
+                    "Scope comes from CreateWindow{ConfigScope}, then getgenv().RUI_CONFIG_SCOPE, then the calling script name, then the window Title.",
+                    "With none of those it falls back to the flat RUI/Configs, so a console exec still sees its files.",
+                    "SetConfigScope(name), GetConfigScope() and GetConfigFolder() are public; the Config tab prints the folder it writes to.",
+                    "Nested folders are created one segment at a time, since makefolder does not always build parents."
+                }},
+                {Name = "Dialogs", Items = {
+                    "Modal Field takes MaxLength; Prompt exposes it as FieldMax.",
+                    "Alert(title, content[, opts]) takes Icon, Confirm, ConfirmIcon and Width; the default header icon is info.",
+                    "Every dialog entry point is on the library table, so any script that loads RUI can raise the same dialogs."
+                }},
+                {Name = "Icons", Items = {
+                    "One resolver behind every icon slot: a name from GetIcons, a name added with AddIcons/AddImages, a raw rbxassetid:// or http url, or a sheet table {Image, Offset, Size}.",
+                    "Tab headers, dialog headers, dialog buttons and the Field icon all go through it."
+                }}
+            }
+        },
+        {
+            Version = "v2.5",
+            Date = "12/01",
+            Groups = {
+                {Name = "Config", Items = {
+                    "Own Config tab between Customize and Settings, built like the servers tab.",
+                    "Save card on top, saved configs under it as a scrolling list, one Load and one delete per row, reset last, hairline between cards.",
+                    "Saved names are also kept in RUI/Configs/index.json, so the list works on executors with no listfolder at all.",
+                    "GetConfigs merges that index with listfolder/listfiles, drops names whose .cfg is gone and folds the result back.",
+                    "List height is computed, not measured, so rows are not clipped on the frame the tab is built.",
+                    "The empty state names why it is empty: nothing saved, a listing with no .cfg, or a failed listing.",
+                    "CreateDropdown handles gained SetItems(items[, keepValue]).",
+                    "Each row has Load, a pencil and a red trash, all 22 px with 4 px between them; the row lights up on hover.",
+                    "Rename opens a Prompt with the name pre-filled, Enter accepts, the old .cfg is copied to the new name then removed, and the index follows.",
+                    "Rename refuses a target that already exists and leaves an unreadable file alone."
+                }},
+                {Name = "Modals", Items = {
+                    "Modal takes Field = {Text, Placeholder, Icon}: one input row, autofocused, Enter runs the confirm action.",
+                    "OnConfirm gets the field value as its first argument, and confirm fires once whichever way it was triggered.",
+                    "Prompt(opts) is the one field dialog: Title, Content, Icon, Text, Placeholder, FieldIcon, Confirm, Cancel, Danger, OnConfirm(value).",
+                    "Confirm(title, content, onConfirm[, opts]) takes Icon, Confirm, ConfirmIcon, Cancel, CancelIcon, Danger; defaults are triangle-alert and check, so every existing confirm gains icons.",
+                    "Delete Config uses the trash icon in the header, Delete/trash on the button and the danger fill."
+                }},
+                {Name = "Flags", Items = {
+                    "A flag loaded from a config fires its callback the first time its lazy tab builds, so the feature is actually on.",
+                    "GetConfigs lists .cfg files only, and strips a full path down to the file name."
+                }},
+                {Name = "Customize", Items = {
+                    "Loading a config writes its theme to ui.cfg so it survives the next execute."
+                }}
+            }
+        },
+        {
+            Version = "v2.4",
+            Date = "12/01",
+            Groups = {
+                {Name = "Header", Items = {
+                    "Key clock reads the mint keyExpires: counts down, LIFETIME, EXPIRED.",
+                    "Expiry is unix seconds; a millisecond stamp folds to seconds."
+                }}
+            }
+        },
+        {
+            Version = "v2.3",
+            Date = "11/30",
+            Groups = {
+                {Name = "Themes", Items = {
+                    "Ember, Vaporwave, Mint, Cyber, Sakura and Slate presets.",
+                    "Forest and Ruby get icons that exist (wind, heart)."
+                }},
+                {Name = "About tab", Items = {
+                    "Card separators are the shared section bar: 4 px accent, shadowed.",
+                    "Discord Server row carries the real invite and copies it."
+                }},
+                {Name = "Window", Items = {
+                    "Home separators go through addCardSeparator like the other tabs."
+                }}
+            }
+        },
+        {
+            Version = "v2.2",
+            Date = "11/30",
+            Groups = {
+                {Name = "About tab", Items = {
+                    "New About tab after Settings: creator card, library info, this log.",
+                    "Creator card moved off Home, same copy and contact buttons."
+                }},
+                {Name = "Header", Items = {
+                    "Key clock chip counts down beside the Discord button, red for the last minute.",
+                    "Title truncates instead of running under the header buttons."
+                }},
+                {Name = "Discord card", Items = {
+                    "FinWare card from the header button: banner, mark, invite, join button.",
+                    "Join reports Opening Discord, Invite copied or the invite code, then resets.",
+                    "Press states match the lib buttons: hover, click, release."
+                }},
+                {Name = "Customize", Items = {
+                    "Theme preset and UI opacity save to RUI/ui.cfg and reload on the next execute.",
+                    "Reset to Default stores the defaults so they come back too."
+                }},
+                {Name = "Window", Items = {
+                    "Minimized bar no longer paints or accepts clicks on tabs and content.",
+                    "The toggle hint hides while minimized instead of covering the traffic lights."
+                }}
+            }
+        }
+    }
+
+    -- about tab: creator card, what the library is, and the changelog
+    local function BuildAboutTab(tabObj, container)
+        local canvasGroup = mk("CanvasGroup", {
+            Parent = container,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Background,
+            GroupTransparency = 0
+        })
+        Theme:Register(canvasGroup, "BackgroundColor3", "Background")
+        local scroll = mk("ScrollingFrame", {
+            Parent = canvasGroup,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Background,
+            BackgroundTransparency = 0,
+            ScrollBarThickness = 0,
+            CanvasSize = UDim2.new(0, 0, 0, 0)
+        })
+        Theme:Register(scroll, "BackgroundColor3", "Background")
+        Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        local layout = mk("UIListLayout", {
+            Parent = scroll,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 12),
+            HorizontalAlignment = Enum.HorizontalAlignment.Center
+        })
+        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 20)})
+
+        local cards = {}
+
+        local function card(order)
+            local frame = mk("Frame", {
+                Parent = scroll,
+                Size = UDim2.new(1, -20, 0, 0),
+                BackgroundTransparency = 0,
+                LayoutOrder = order
+            })
+            Theme:Register(frame, "BackgroundColor3", "Section")
+            mk("UICorner", {Parent = frame, CornerRadius = UDim.new(0, 12)})
+            Theme:Register(mk("UIStroke", {Parent = frame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+            local cardLayout = mk("UIListLayout", {
+                Parent = frame,
+                SortOrder = Enum.SortOrder.LayoutOrder,
+                Padding = UDim.new(0, 9)
+            })
+            mk("UIPadding", {
+                Parent = frame,
+                PaddingTop = UDim.new(0, 14),
+                PaddingBottom = UDim.new(0, 14),
+                PaddingLeft = UDim.new(0, 14),
+                PaddingRight = UDim.new(0, 14)
+            })
+            table.insert(cards, {Frame = frame, Layout = cardLayout})
+            return frame
+        end
+
+        local function header(parent, iconName, text, order)
+            local row = mk("Frame", {
+                Parent = parent,
+                Size = UDim2.new(1, 0, 0, 22),
+                BackgroundTransparency = 1,
+                LayoutOrder = order
+            })
+            mk("UIListLayout", {
+                Parent = row,
+                SortOrder = Enum.SortOrder.LayoutOrder,
+                FillDirection = Enum.FillDirection.Horizontal,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 8)
+            })
+            mkIcon(iconName, row, 14, "Accent", {LayoutOrder = 1, ImageTransparency = 0.1})
+            local lbl = mk("TextLabel", {
+                Parent = row,
+                Size = UDim2.new(1, -22, 1, 0),
+                BackgroundTransparency = 1,
+                Text = text,
+                Font = Enum.Font.GothamBold,
+                TextSize = 14,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                LayoutOrder = 2
+            })
+            Theme:Register(lbl, "TextColor3", "Text")
+            return row
+        end
+
+        local function hairline(parent, order)
+            local line = mk("Frame", {
+                Parent = parent,
+                Size = UDim2.new(1, 0, 0, 1),
+                BackgroundTransparency = 0.5,
+                BorderSizePixel = 0,
+                LayoutOrder = order
+            })
+            Theme:Register(line, "BackgroundColor3", "Border")
+        end
+
+
+        local function para(parent, text, order, size, themeKey, bold)
+            local lbl = mk("TextLabel", {
+                Parent = parent,
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Text = text,
+                Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium,
+                TextSize = size or 12,
+                TextWrapped = true,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                LayoutOrder = order
+            })
+            Theme:Register(lbl, "TextColor3", themeKey or "SubText")
+            return lbl
+        end
+
+        local function infoRow(parent, label, value, order)
+            local row = mk("Frame", {
+                Parent = parent,
+                Size = UDim2.new(1, 0, 0, 18),
+                BackgroundTransparency = 1,
+                LayoutOrder = order
+            })
+            local key = mk("TextLabel", {
+                Parent = row,
+                Size = UDim2.new(0, 104, 1, 0),
+                BackgroundTransparency = 1,
+                Text = label,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left
+            })
+            Theme:Register(key, "TextColor3", "SubText")
+            local val = mk("TextLabel", {
+                Parent = row,
+                Size = UDim2.new(1, -112, 1, 0),
+                Position = UDim2.new(0, 112, 0, 0),
+                BackgroundTransparency = 1,
+                Text = value,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            })
+            Theme:Register(val, "TextColor3", "Text")
+        end
+
+        local function bullet(parent, text, order)
+            para(parent, "•  " .. text, order, 12, "SubText", false)
+        end
+
+        -- creator
+        local creatorCard, creatorLayout = BuildCreatorCard(scroll, 1)
+        table.insert(cards, {Frame = creatorCard, Layout = creatorLayout})
+        addCardSeparator(scroll, 2)
+
+        -- the library itself
+        local libCard = card(3)
+        header(libCard, "library", "About the RUI Library", 1)
+        hairline(libCard, 2)
+        para(libCard, "A custom UI framework built and maintained by Ren. One file, no dependencies, every tab and slider drawn from primitives at runtime, so the same menu turns up on an executor with nothing installed.", 3, 12, "SubText")
+        para(libCard, "Themes are plain token tables. Swap one and everything registered against it repaints in place, which is how the presets below work.", 4, 12, "SubText")
+        infoRow(libCard, "Version", RUI_VERSION, 5)
+        infoRow(libCard, "Type", "Single-file Luau UI framework", 6)
+        infoRow(libCard, "Components", "Tabs, sections, buttons, toggles, sliders, inputs", 7)
+        infoRow(libCard, "Also", "Dropdowns, keybinds, labels, dividers, notifications", 8)
+        infoRow(libCard, "Themes", "12 presets, picked on the Customize tab", 9)
+        infoRow(libCard, "Header", "Key clock, Discord card, traffic lights", 10)
+        addCardSeparator(scroll, 4)
+
+        -- changelog
+        local logCard = card(5)
+        header(logCard, "list-check", "Changelog", 1)
+        hairline(logCard, 2)
+        para(logCard, "Newest first. Every change to this file gets an entry here.", 3, 12, "SubText")
+        local order = 4
+        for entryIndex, entry in ipairs(RUI_CHANGELOG) do
+            if entryIndex > 1 then
+                hairline(logCard, order)
+                order = order + 1
+            end
+            para(logCard, entry.Version .. "   ·   " .. entry.Date, order, 13, "Text", true)
+            order = order + 1
+            for _, group in ipairs(entry.Groups) do
+                para(logCard, group.Name, order, 11, "Accent", true)
+                order = order + 1
+                for _, item in ipairs(group.Items) do
+                    bullet(logCard, item, order)
+                    order = order + 1
+                end
+            end
+        end
+
+        local function RefreshAboutLayout()
+            for _, c in ipairs(cards) do
+                if c.Frame and c.Frame.Parent and c.Layout then
+                    c.Frame.Size = UDim2.new(1, -20, 0, c.Layout.AbsoluteContentSize.Y + 28)
+                end
+            end
             scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
         end
-        tabObj.RefreshLayout = RefreshHomeLayout
-        track(scriptInfoBox:GetPropertyChangedSignal("Size"):Connect(function()
-            if tabObj and tabObj.RefreshLayout then
-                task.defer(tabObj.RefreshLayout)
+        tabObj.RefreshLayout = RefreshAboutLayout
+        for _, c in ipairs(cards) do
+            if c.Layout then
+                track(c.Layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+                    if tabObj and tabObj.RefreshLayout then
+                        task.defer(tabObj.RefreshLayout)
+                    end
+                end))
             end
-        end))
+        end
 
         tabObj.ContentRoot = canvasGroup
         tabObj.ContentLayout = layout
 
-        RefreshHomeLayout()
+        task.defer(RefreshAboutLayout)
     end
-    
+
     -- servers tab
     local function BuildServersTab(tabObj, container)
             local canvasGroup = mk("CanvasGroup", {
@@ -5850,6 +7347,403 @@ if tabObj.Background then
         
         RefreshServers()
         task.delay(0.5, RefreshServersLayout)
+    end
+
+    -- config tab: save on top, the saved list under it, reset last. deliberately
+    -- built by hand instead of the section stack so the list can scroll and the
+    -- row buttons can sit next to each other
+    local function BuildConfigTab(tabObj, container)
+        local canvasGroup = mk("CanvasGroup", {
+            Parent = container,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Background,
+            GroupTransparency = 0
+        })
+        Theme:Register(canvasGroup, "BackgroundColor3", "Background")
+
+        local scroll = mk("ScrollingFrame", {
+            Parent = canvasGroup,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Background,
+            BackgroundTransparency = 0,
+            ScrollBarThickness = 0,
+            CanvasSize = UDim2.new(0, 0, 0, 0)
+        })
+        Theme:Register(scroll, "BackgroundColor3", "Background")
+        Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+
+        local layout = mk("UIListLayout", {
+            Parent = scroll,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 8),
+            HorizontalAlignment = Enum.HorizontalAlignment.Center
+        })
+        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 20)})
+
+        -- same card surface the servers tab uses. header children are placed by
+        -- hand, a list layout there would undo the right hand controls
+        local function makeCard(order, iconName, titleText, rightGap)
+            local card = mk("Frame", {
+                Parent = scroll,
+                Size = UDim2.new(1, -20, 0, 0),
+                BackgroundTransparency = 0,
+                LayoutOrder = order
+            })
+            Theme:Register(card, "BackgroundColor3", "Section")
+            mk("UICorner", {Parent = card, CornerRadius = UDim.new(0, 6)})
+            Theme:Register(mk("UIStroke", {Parent = card, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+
+            local cardLayout = mk("UIListLayout", {
+                Parent = card,
+                SortOrder = Enum.SortOrder.LayoutOrder,
+                Padding = UDim.new(0, 8)
+            })
+            mk("UIPadding", {
+                Parent = card, PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 14),
+                PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14)
+            })
+
+            local header = mk("Frame", {
+                Parent = card, Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = 1
+            })
+            mkIcon(iconName, header, 14, "Accent", {Position = UDim2.new(0, 0, 0.5, -7), ImageTransparency = 0.1})
+            local titleLbl = mk("TextLabel", {
+                Parent = header, Position = UDim2.new(0, 22, 0, 0),
+                Size = UDim2.new(1, -22 - (rightGap or 0), 1, 0), BackgroundTransparency = 1,
+                Text = titleText, Font = Enum.Font.GothamBold, TextSize = 14,
+                TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
+            })
+            Theme:Register(titleLbl, "TextColor3", "Text")
+            return card, cardLayout, header
+        end
+
+        -- hairline between two cards, same border colour the strokes use
+        local function cardSeparator(order)
+            local sep = mk("Frame", {
+                Parent = scroll,
+                Size = UDim2.new(1, -20, 0, 1),
+                BackgroundColor3 = Theme.Themes.Default.Border,
+                BackgroundTransparency = 0.5,
+                BorderSizePixel = 0,
+                LayoutOrder = order
+            })
+            Theme:Register(sep, "BackgroundColor3", "Border")
+            return sep
+        end
+
+        -- neutral surface, colour only in the glyph, same rule as the sections
+        local function dressButton(btn, text, iconName, tint, iconSize)
+            mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 6)})
+            local stroke = mk("UIStroke", {Parent = btn, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
+            Theme:Register(stroke, "Color", "Border")
+            local row = mk("Frame", {Parent = btn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1})
+            mk("UIListLayout", {
+                Parent = row, SortOrder = Enum.SortOrder.LayoutOrder,
+                FillDirection = Enum.FillDirection.Horizontal,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6)
+            })
+            if iconName then
+                local icon = mkIcon(iconName, row, iconSize or 13, "Text", {LayoutOrder = 1, ImageTransparency = 0.1})
+                if icon and tint then pinIconColor(icon, tint) end
+            end
+            local lbl = mk("TextLabel", {
+                Parent = row, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamMedium, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 2
+            })
+            Theme:Register(lbl, "TextColor3", "Text")
+            return stroke
+        end
+
+        -- colour is read at event time so a theme swap between build and hover
+        -- does not leave an old surface behind. the lift is taken from the
+        -- button's own base, so a hovered button still reads above a hovered
+        -- row instead of landing on the same Hover colour as the surface
+        local function hover(btn, stroke, tracker, baseKey)
+            tracker(btn.MouseEnter:Connect(function()
+                local base = Theme.Themes.Default[baseKey or "Container"]
+                btn.BackgroundColor3 = base:Lerp(Color3.new(1, 1, 1), 0.09)
+                tween(stroke, {Transparency = 0}, 0.2)
+            end))
+            tracker(btn.MouseLeave:Connect(function()
+                btn.BackgroundColor3 = Theme.Themes.Default[baseKey or "Container"]
+                tween(stroke, {Transparency = 0.5}, 0.2)
+            end))
+        end
+
+        -- rows are destroyed and rebuilt on every rescan, their connections go with them
+        local rowConns = {}
+        local function trackRow(c)
+            table.insert(rowConns, c)
+            return c
+        end
+        local function clearRowConns()
+            for _, c in ipairs(rowConns) do
+                pcall(function() c:Disconnect() end)
+            end
+            table.clear(rowConns)
+        end
+
+        local renderList, RefreshConfigLayout
+
+        local saveCard, saveLayout = makeCard(10, "save", "Save Current")
+        local saveHint = mk("TextLabel", {
+            Parent = saveCard, Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, LayoutOrder = 2,
+            Text = "Theme, layout, open tab and every flag. Saves into " .. Library:GetConfigFolder() .. ".",
+            Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(saveHint, "TextColor3", "SubText")
+
+        local nameFrame = mk("Frame", {
+            Parent = saveCard, Size = UDim2.new(1, 0, 0, 30),
+            BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, LayoutOrder = 3
+        })
+        Theme:Register(nameFrame, "BackgroundColor3", "Container")
+        mk("UICorner", {Parent = nameFrame, CornerRadius = UDim.new(0, 6)})
+        Theme:Register(mk("UIStroke", {Parent = nameFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+        mkIcon("file-text", nameFrame, 13, "SubText", {Position = UDim2.new(0, 10, 0.5, -7), ImageTransparency = 0.15})
+        local nameBox = mk("TextBox", {
+            Parent = nameFrame, Position = UDim2.new(0, 32, 0, 0), Size = UDim2.new(1, -42, 1, 0),
+            BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamMedium, TextSize = 12,
+            PlaceholderText = "Config name...", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left
+        })
+        Theme:Register(nameBox, "TextColor3", "Text")
+
+        local saveBtn = mk("TextButton", {
+            Parent = saveCard, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4,
+            BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+        })
+        Theme:Register(saveBtn, "BackgroundColor3", "Container")
+        local saveStroke = dressButton(saveBtn, "Save Config", "save", Theme.Themes.Default.Accent)
+        hover(saveBtn, saveStroke, track)
+        track(saveBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            local clean = cleanCfgName(nameBox.Text)
+            if not clean then
+                Library:Notify("Configs", "That name has nothing usable in it.", 3)
+                return
+            end
+            if Library:SaveConfig(clean) then
+                nameBox.Text = clean
+                renderList()
+            end
+        end))
+
+        cardSeparator(15)
+
+        local listCard, listCardLayout, listHeader = makeCard(20, "folder", "Saved Configs", 140)
+        local countLbl = mk("TextLabel", {
+            Parent = listHeader, Position = UDim2.new(1, -140, 0, 0), Size = UDim2.new(0, 60, 1, 0),
+            BackgroundTransparency = 1, Text = "", Font = Enum.Font.Gotham, TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(countLbl, "TextColor3", "SubText")
+        local refreshBtn = mk("TextButton", {
+            Parent = listHeader, Position = UDim2.new(1, -76, 0, 0), Size = UDim2.new(0, 76, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+        })
+        Theme:Register(refreshBtn, "BackgroundColor3", "Container")
+        local refreshStroke = dressButton(refreshBtn, "Refresh", "rotate-cw", nil, 12)
+        hover(refreshBtn, refreshStroke, track)
+        track(refreshBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            local n = renderList()
+            local folder = Library:GetConfigFolder()
+            Library:Notify("Configs", n == 0 and ("Nothing saved in " .. folder .. ".") or (n .. (n == 1 and " file in " or " files in ") .. folder .. "."), 3)
+        end))
+
+        local listFrame = mk("ScrollingFrame", {
+            Parent = listCard, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 0,
+            ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), BorderSizePixel = 0, LayoutOrder = 2
+        })
+        Theme:Register(listFrame, "BackgroundColor3", "Background")
+        Theme:Register(listFrame, "ScrollBarImageColor3", "Accent")
+        mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 6)})
+        Theme:Register(mk("UIStroke", {Parent = listFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+        mk("UIPadding", {Parent = listFrame, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)})
+        local ROW_H, ROW_GAP = 32, 4
+        mk("UIListLayout", {
+            Parent = listFrame, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, ROW_GAP)
+        })
+
+        cardSeparator(25)
+
+        local resetCard, resetLayout = makeCard(30, "rotate-cw", "Reset")
+        local resetHint = mk("TextLabel", {
+            Parent = resetCard, Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, LayoutOrder = 2,
+            Text = "Every toggle, slider, dropdown, input and keybind goes back to what it was created with.",
+            Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(resetHint, "TextColor3", "SubText")
+        local resetBtn = mk("TextButton", {
+            Parent = resetCard, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3,
+            BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+        })
+        Theme:Register(resetBtn, "BackgroundColor3", "Container")
+        local resetStroke = dressButton(resetBtn, "Reset All Flags", "rotate-cw", DANGER)
+        hover(resetBtn, resetStroke, track)
+        track(resetBtn.MouseButton1Click:Connect(function()
+            if touchDragged() then return end
+            Library:ResetAll()
+            Library:Notify("Configs", "Every flag is back on its default.", 3)
+        end))
+
+        RefreshConfigLayout = function()
+            saveCard.Size = UDim2.new(1, -20, 0, saveLayout.AbsoluteContentSize.Y + 28)
+            listCard.Size = UDim2.new(1, -20, 0, listCardLayout.AbsoluteContentSize.Y + 28)
+            resetCard.Size = UDim2.new(1, -20, 0, resetLayout.AbsoluteContentSize.Y + 28)
+            scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
+        end
+
+        renderList = function()
+            clearRowConns()
+            for _, child in ipairs(listFrame:GetChildren()) do
+                if child:IsA("Frame") or child:IsA("TextLabel") then
+                    child:Destroy()
+                end
+            end
+
+            local names = Library:GetConfigs()
+            local folder = Library:GetConfigFolder()
+            saveHint.Text = "Theme, layout, open tab and every flag. Saves into " .. folder .. "."
+            countLbl.Text = #names == 0 and "none" or (#names == 1 and "1 file" or (#names .. " files"))
+
+            if #names == 0 then
+                local seenN = Library:GetConfigListingCount()
+                local why
+                if seenN > 0 then
+                    why = folder .. " lists " .. seenN .. " entries, none ending in .cfg."
+                elseif seenN == 0 then
+                    why = folder .. " reads empty or this executor cannot list it."
+                else
+                    why = "The folder listing failed in this executor."
+                end
+                local none = mk("TextLabel", {
+                    Parent = listFrame, Size = UDim2.new(1, -8, 0, 34), BackgroundTransparency = 1,
+                    Text = "Nothing saved yet. " .. why, Font = Enum.Font.Gotham, TextSize = 11,
+                    TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left
+                })
+                Theme:Register(none, "TextColor3", "SubText")
+            end
+
+            for i, name in ipairs(names) do
+                local entryName = name
+                local row = mk("Frame", {
+                    Parent = listFrame, Size = UDim2.new(1, -4, 0, ROW_H), BackgroundTransparency = 0, LayoutOrder = i
+                })
+                Theme:Register(row, "BackgroundColor3", "Container")
+                mk("UICorner", {Parent = row, CornerRadius = UDim.new(0, 6)})
+                trackRow(row.MouseEnter:Connect(function()
+                    row.BackgroundColor3 = Theme.Themes.Default.Hover
+                end))
+                trackRow(row.MouseLeave:Connect(function()
+                    row.BackgroundColor3 = Theme.Themes.Default.Container
+                end))
+
+                -- 10px outer padding, 4px between controls, right to left:
+                -- delete, rename, load, then the name takes whatever is left
+                local nameLbl = mk("TextLabel", {
+                    Parent = row, Position = UDim2.new(0, 10, 0, 0), Size = UDim2.new(1, -128, 1, 0),
+                    BackgroundTransparency = 1, Text = entryName, Font = Enum.Font.GothamMedium, TextSize = 12,
+                    TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
+                })
+                Theme:Register(nameLbl, "TextColor3", "Text")
+
+                local loadBtn = mk("TextButton", {
+                    Parent = row, Position = UDim2.new(1, -114, 0.5, -11), Size = UDim2.new(0, 52, 0, 22),
+                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+                })
+                Theme:Register(loadBtn, "BackgroundColor3", "Section")
+                local loadStroke = dressButton(loadBtn, "Load", nil, nil)
+                hover(loadBtn, loadStroke, trackRow, "Section")
+                trackRow(loadBtn.MouseButton1Click:Connect(function()
+                    if touchDragged() then return end
+                    if Library:LoadConfig(entryName) then
+                        nameBox.Text = entryName
+                        renderList()
+                    end
+                end))
+
+                local renameBtn = mk("TextButton", {
+                    Parent = row, Position = UDim2.new(1, -58, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
+                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+                })
+                Theme:Register(renameBtn, "BackgroundColor3", "Section")
+                local renameStroke = dressButton(renameBtn, "", "pencil", nil, 12)
+                hover(renameBtn, renameStroke, trackRow, "Section")
+                trackRow(renameBtn.MouseButton1Click:Connect(function()
+                    if touchDragged() then return end
+                    Library:Prompt({
+                        Title = "Rename Config",
+                        Content = "New name for \"" .. entryName .. "\".",
+                        Icon = "pencil",
+                        Text = entryName,
+                        Placeholder = "Config name...",
+                        FieldIcon = "file-text",
+                        Confirm = "Rename",
+                        ConfirmIcon = "check",
+                        Cancel = "Cancel",
+                        OnConfirm = function(value)
+                            local clean = cleanCfgName(value)
+                            if not clean then
+                                Library:Notify("Configs", "That name has nothing usable in it.", 3)
+                                return
+                            end
+                            if clean == entryName then return end
+                            if Library:RenameConfig(entryName, clean) then
+                                nameBox.Text = clean
+                                renderList()
+                            end
+                        end
+                    })
+                end))
+
+                local delBtn = mk("TextButton", {
+                    Parent = row, Position = UDim2.new(1, -32, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
+                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+                })
+                Theme:Register(delBtn, "BackgroundColor3", "Section")
+                local delStroke = dressButton(delBtn, "", "trash-2", DANGER, 12)
+                hover(delBtn, delStroke, trackRow, "Section")
+                trackRow(delBtn.MouseButton1Click:Connect(function()
+                    if touchDragged() then return end
+                    Library:Confirm(
+                        "Delete Config?",
+                        "Removes \"" .. entryName .. "\" from " .. Library:GetConfigFolder() .. " for good.",
+                        function()
+                            Library:DeleteConfig(entryName)
+                            renderList()
+                        end,
+                        {Icon = "trash-2", Confirm = "Delete", ConfirmIcon = "trash-2", Danger = true}
+                    )
+                end))
+            end
+
+            -- arithmetic, not AbsoluteContentSize: this runs on the frame the tab
+            -- is built, where the layout has not measured anything yet and a zero
+            -- read would leave CanvasSize at 8 and every row clipped away
+            local contentH
+            if #names == 0 then
+                contentH = 42
+            else
+                contentH = #names * ROW_H + (#names - 1) * ROW_GAP + 8
+            end
+            listFrame.Size = UDim2.new(1, 0, 0, math.clamp(contentH, 36, 172))
+            listFrame.CanvasSize = UDim2.new(0, 0, 0, contentH)
+            RefreshConfigLayout()
+            task.defer(RefreshConfigLayout)
+            return #names
+        end
+
+        tabObj.RefreshLayout = RefreshConfigLayout
+        tabObj.ContentRoot = canvasGroup
+        tabObj.ContentLayout = layout
+
+        renderList()
+        task.delay(0.5, RefreshConfigLayout)
     end
     
     -- key gate, only made when options.KeySystem is set. sits over the window
@@ -6595,21 +8489,26 @@ if tabObj.Background then
         end
     end
 
-    -- home is pinned to the very top, servers/customize/settings to the very
-    -- bottom, user tabs land in between (nextOrder starts at 10)
+    -- home is pinned to the very top, servers/customize/config/settings/about to
+    -- the very bottom, user tabs land in between (nextOrder starts at 10)
     local homeTab = windowObj:CreateTab("Home", 1, BuildHomeTab, "home")
     local serversTab = windowObj:CreateTab("Servers", 100, BuildServersTab, "server")
 
     -- customize tab
     local customizeTab = windowObj:CreateTab("Customize", 101, nil, "palette")
     local displaySec = customizeTab:CreateSection("Display", "sliders")
-    local opacityHandle = displaySec:CreateSlider("UI Opacity", 20, 100, 90, function(val)
+    -- slider position comes back from the saved opacity, and every move writes
+    -- it back through the debounce so a drag costs one file write
+    local opacityStart = math.floor((1 - savedUi.Opacity) * 100 + 0.5)
+    local opacityHandle = displaySec:CreateSlider("UI Opacity", 20, 100, opacityStart, function(val)
         windowObj.UserOpacity = 1 - (val / 100)
+        savedUi.Opacity = windowObj.UserOpacity
         canvasGroup.GroupTransparency = windowObj.UserOpacity
         local shadow = shadowFrame:FindFirstChild("Shadow")
         if shadow then
             shadow.ImageTransparency = 1 - (0.6 * (val / 100))
         end
+        queueUiStateSave()
     end, nil, "sliders")
     -- set in the Settings section below, read when Reset runs
     local toggleKeyHandle = nil
@@ -6633,6 +8532,11 @@ if tabObj.Background then
             windowObj:SetKeybind(Library.ToggleKeybind)
         end
 
+        -- the reset is itself a preference: store the defaults so the next
+        -- execute comes up looking reset instead of bringing the old theme back
+        savedUi.Opacity = 0.1
+        saveUiState()
+
         -- put window back
         if windowObj.Maximized then
             windowObj.Maximized = false
@@ -6644,6 +8548,7 @@ if tabObj.Background then
             if not windowObj.Hidden then
                 dragBar.Visible = true
             end
+            syncMinimizedUi()
         end
         tween(canvasGroup, {Size = windowObj.DefaultSize, Position = windowObj.DefaultPosition}, 0.4, Enum.EasingStyle.Quint)
         if shadowFrame and shadowFrame.Parent then
@@ -6681,9 +8586,15 @@ if tabObj.Background then
         Midnight = "moon",
         Dark = "moon",
         Light = "sun",
-        Forest = "leaf",
-        Ruby = "gem",
-        Ocean = "droplet"
+        Forest = "wind",
+        Ruby = "heart",
+        Ocean = "droplet",
+        Ember = "flame",
+        Vaporwave = "brush",
+        Mint = "snowflake",
+        Cyber = "zap",
+        Sakura = "wand-sparkles",
+        Slate = "layout-grid"
     }
     -- fixed colours so switching themes never repaints a preset's own icon
     local presetColors = {
@@ -6692,17 +8603,24 @@ if tabObj.Background then
         Light = Color3.fromRGB(40, 60, 100),
         Forest = Color3.fromRGB(90, 215, 110),
         Ruby = Color3.fromRGB(255, 85, 85),
-        Ocean = Color3.fromRGB(90, 215, 235)
+        Ocean = Color3.fromRGB(90, 215, 235),
+        Ember = Color3.fromRGB(255, 138, 60),
+        Vaporwave = Color3.fromRGB(255, 110, 220),
+        Mint = Color3.fromRGB(26, 140, 110),
+        Cyber = Color3.fromRGB(170, 255, 80),
+        Sakura = Color3.fromRGB(240, 120, 165),
+        Slate = Color3.fromRGB(240, 180, 90)
     }
-    for _, name in ipairs({"Midnight", "Dark", "Light", "Forest", "Ruby", "Ocean"}) do
+    for _, name in ipairs({"Midnight", "Dark", "Light", "Forest", "Ruby", "Ocean", "Ember", "Vaporwave", "Mint", "Cyber", "Sakura", "Slate"}) do
         themeSec:CreateButton(name, function()
             Theme:SetTheme(name)
+            queueUiStateSave()
             notifs:Notify("Theme", "Switched to " .. name .. " theme.", 2)
         end, "Default", presetIcons[name], presetColors[name])
     end
 
     -- settings tab
-    local settingsTab = windowObj:CreateTab("Settings", 102, nil, "settings")
+    local settingsTab = windowObj:CreateTab("Settings", 103, nil, "settings")
 
     local generalSec = settingsTab:CreateSection("General", "sliders")
     local antiAfkConn = nil
@@ -6738,9 +8656,14 @@ if tabObj.Background then
     generalSec:CreateDivider()
     generalSec:CreateLabel("Session", "These only affect this execution.")
     generalSec:CreateButton("Destroy UI", function()
-        Library:Confirm("Destroy UI?", "Everything gets torn down. Re-execute the script to get it back.", function()
-            Library:Unload()
-        end)
+        Library:Confirm(
+            "Destroy UI?",
+            "Everything gets torn down. Re-execute the script to get it back.",
+            function()
+                Library:Unload()
+            end,
+            {Icon = "triangle-alert", Confirm = "Destroy", ConfirmIcon = "trash-2", Danger = true}
+        )
     end, "Danger", "log-out")
 
     local keybindSec = settingsTab:CreateSection("Window", "keyboard")
@@ -6757,31 +8680,12 @@ if tabObj.Background then
         end
     end, nil, "lock")
 
-    local cfgSec = settingsTab:CreateSection("Configs", "folder")
-    cfgSec:CreateLabel("Saved setups", "Theme, layout and every flag. Files go to RUI/Configs.", "info")
-    local cfgName = ""
-    cfgSec:CreateInput("Name", "", "MySetup", function(val)
-        cfgName = val
-    end, nil, "file-text")
-    cfgSec:CreateButton("Save Config", function()
-        Library:SaveConfig(cfgName)
-    end, "Accent", "save")
-    cfgSec:CreateButton("Load Config", function()
-        Library:LoadConfig(cfgName)
-    end, "Default", "folder-open")
-    cfgSec:CreateButton("Delete Config", function()
-        Library:Confirm("Delete Config?", "\"" .. tostring(cfgName) .. "\" gets removed for good.", function()
-            Library:DeleteConfig(cfgName)
-        end)
-    end, "Danger", "trash-2")
+    -- config tab, own home between customize and settings. hand built so the list
+    -- scrolls and the row buttons sit side by side
+    windowObj:CreateTab("Config", 102, BuildConfigTab, "folder")
 
-    local savedConfigs = Library:GetConfigs()
-    if #savedConfigs > 0 then
-        cfgSec:CreateLabel("Quick Load", "Pick a saved setup to load it instantly", "list")
-        cfgSec:CreateDropdown("Saved", savedConfigs, savedConfigs[1], function(val)
-            Library:LoadConfig(val)
-        end, nil, "folder-open")
-    end
+    -- about tab, last in the sidebar
+    windowObj:CreateTab("About", 104, BuildAboutTab, "book")
 
     -- for SetScriptInfo
     function windowObj:SetScriptInfo(text)
@@ -6866,6 +8770,9 @@ if tabObj.Background then
                 windowObj:SelectTab(data.Tab)
             end)
         end
+
+        -- a loaded size can un-collapse the bar; put the hint back with it
+        syncMinimizedUi()
     end
 
     -- open home first
