@@ -8,6 +8,7 @@
 -- v2.5 12/01, per config rename, Prompt dialog with one text field, Confirm takes icons
 -- v2.6 12/01, config folder per loaded script, dialog api takes any icon, FieldMax
 -- v2.7 12/01, config scope stops using the window Title, same-named scripts claim -2 -3
+-- v2.8 12/01, per window config folders, chunk name scope rung, auto-load star
 --
 -- every change to this file must be logged in RUI_CHANGELOG below (rendered on
 -- the About tab, newest first). if a change is not in that table it did not ship
@@ -1449,8 +1450,11 @@ local function ensureFolder()
     ensureTree(CONFIG_FOLDER)
 end
 
-local function cfgPath(name)
-    return CONFIG_FOLDER .. "/" .. name .. ".cfg"
+-- every config helper takes the folder it works on. nil means the library
+-- default (CONFIG_FOLDER), a path means that window's own folder, so one
+-- library instance can serve several scripts without them seeing each other
+local function cfgPath(name, folder)
+    return (folder or CONFIG_FOLDER) .. "/" .. name .. ".cfg"
 end
 
 -- nil scope keeps the flat RUI/Configs layout. returns the folder now in use
@@ -1532,11 +1536,65 @@ local function claimScope(name, identity)
     return nil
 end
 
+-- set when a scope was chosen on purpose (ConfigScope option, SetConfigScope,
+-- RUI_CONFIG_SCOPE). auto detection only runs while this is false, so a
+-- second window never moves the folder out from under the first
+local configScopeLocked = false
+
+-- the chunk this library was compiled into. used to skip our own frames while
+-- looking for the script that called in
+local LIB_SOURCE = nil
+do
+    local ok, src = pcall(function() return debug.info(1, "s") end)
+    if ok and type(src) == "string" then LIB_SOURCE = src end
+end
+
+-- executors that do not fill getcallingscript still name the chunk a script
+-- was compiled from: "=name.lua", "@C:/path/name.lua" or a loadstring blob.
+-- take the basename, drop the extension. a [string ...] blob has no stable
+-- name and is refused rather than guessed at
+local function scopeFromSource(src)
+    if type(src) ~= "string" or src == "" or src == LIB_SOURCE then return nil end
+    local head = src:sub(1, 1)
+    if head == "[" or head == "(" then return nil end
+    if head == "=" or head == "@" then src = src:sub(2) end
+    src = src:match("([^/\\]+)$") or src
+    src = src:gsub("%.[%w]+$", "")
+    if src == "" then return nil end
+    return cleanScopeName(src)
+end
+
+-- walk the stack outward from here and take the first frame that is not this
+-- library. returns the short name and the raw source for the identity
+local function chunkScope()
+    if type(debug) ~= "table" or type(debug.info) ~= "function" then return nil, nil end
+    for level = 2, 12 do
+        local ok, src = pcall(function() return debug.info(level, "s") end)
+        if ok and type(src) == "string" and src ~= "" then
+            local name = scopeFromSource(src)
+            if name then return name, src end
+        end
+    end
+    return nil, nil
+end
+
+-- one line, one time per session. if the executor hides everything there is
+-- nothing to derive a folder from, and the scripts would silently share
+local warnedScope = false
+local function warnNoScope()
+    if warnedScope or not print then return end
+    warnedScope = true
+    pcall(function()
+        print("[RUI] no calling script name available, configs go to " .. CONFIG_FOLDER
+            .. ". pass CreateWindow{ConfigScope=\"...\"} or set getgenv().RUI_CONFIG_SCOPE to split scripts.")
+    end)
+end
+
 -- the config names also live in an index file next to them. some executors
 -- ship no directory listing at all, and without this the saved list is empty
 -- even though the files are on disk
-local function readConfigIndex()
-    local data = readJson(CONFIG_INDEX)
+local function readConfigIndex(folder)
+    local data = readJson((folder or CONFIG_FOLDER) .. "/index.json")
     local out = {}
     if type(data) ~= "table" then return out end
     for _, name in ipairs(data) do
@@ -1547,7 +1605,7 @@ local function readConfigIndex()
     return out
 end
 
-local function writeConfigIndex(names)
+local function writeConfigIndex(names, folder)
     local out, seen = {}, {}
     for _, name in ipairs(names) do
         if type(name) == "string" and name ~= "" and not seen[name] then
@@ -1556,15 +1614,30 @@ local function writeConfigIndex(names)
         end
     end
     table.sort(out)
-    writeJson(CONFIG_INDEX, out)
+    writeJson((folder or CONFIG_FOLDER) .. "/index.json", out)
 end
 
 -- an index entry is only believed while the file is actually there, so a
 -- config deleted by hand stops showing up on the next scan
-local function configExists(name)
+local function configExists(name, folder)
     if type(isfile) ~= "function" then return true end
-    local ok, got = pcall(isfile, cfgPath(name))
+    local ok, got = pcall(isfile, cfgPath(name, folder))
     return ok and got == true
+end
+
+-- one name per folder that gets applied by itself at CreateWindow, so a script
+-- can ship with its setup already on. stays inside the folder, so script 2
+-- never inherits script 1's auto pick
+local function autoFile(folder)
+    return (folder or CONFIG_FOLDER) .. "/auto.json"
+end
+
+local function readAutoName(folder)
+    local data = readJson(autoFile(folder))
+    if type(data) == "table" and type(data.Name) == "string" and data.Name ~= "" then
+        return data.Name
+    end
+    return nil
 end
 
 -- customize state: theme preset and UI opacity survive a re-execute. one small
@@ -1892,6 +1965,7 @@ end
 -- empty string goes back to the shared RUI/Configs. an explicit name is used
 -- exactly as given, no owner claim, no -2 suffix. returns the folder in use
 function Library:SetConfigScope(name)
+    configScopeLocked = true
     return applyConfigScope(name)
 end
 
@@ -1904,7 +1978,9 @@ function Library:GetConfigFolder()
     return CONFIG_FOLDER
 end
 
-function Library:SaveConfig(name)
+-- folder is optional: nil means the library default, a path means that
+-- window's own folder. the Config tab always passes its folder
+function Library:SaveConfig(name, folder, winObj)
     local clean = cleanCfgName(name)
     if not clean then
         self:Notify("Config", "That name has nothing usable in it.", 3)
@@ -1916,7 +1992,7 @@ function Library:SaveConfig(name)
         Flags = packFlags()
     }
 
-    local win = self:GetWindow()
+    local win = winObj or self:GetWindow()
     if win and win.CollectConfig then
         local extra = win:CollectConfig()
         if type(extra) == "table" then
@@ -1926,11 +2002,11 @@ function Library:SaveConfig(name)
         end
     end
 
-    local ok = writeJson(cfgPath(clean), payload)
+    local ok = writeJson(cfgPath(clean, folder), payload)
     if ok then
-        local names = readConfigIndex()
+        local names = readConfigIndex(folder)
         table.insert(names, clean)
-        writeConfigIndex(names)
+        writeConfigIndex(names, folder)
         self:Notify("Config", "Saved \"" .. clean .. "\".", 3)
     else
         self:Notify("Config", "Cant write to disk here.", 4)
@@ -1938,14 +2014,14 @@ function Library:SaveConfig(name)
     return ok
 end
 
-function Library:LoadConfig(name)
+function Library:LoadConfig(name, folder, winObj)
     local clean = cleanCfgName(name)
     if not clean then
         self:Notify("Config", "That name has nothing usable in it.", 3)
         return false
     end
 
-    local data = readJson(cfgPath(clean))
+    local data = readJson(cfgPath(clean, folder))
     if not data then
         self:Notify("Config", "No config called \"" .. clean .. "\".", 4)
         return false
@@ -1960,7 +2036,7 @@ function Library:LoadConfig(name)
 
     unpackFlags(data.Flags)
 
-    local win = self:GetWindow()
+    local win = winObj or self:GetWindow()
     if win and win.ApplyConfig then
         pcall(function() win:ApplyConfig(data) end)
     end
@@ -1969,25 +2045,27 @@ function Library:LoadConfig(name)
     return true
 end
 
-function Library:DeleteConfig(name)
+function Library:DeleteConfig(name, folder)
     local clean = cleanCfgName(name)
     local del = delfile or deletefile
     if not clean or not del or not isfile then return false end
     local ok = pcall(function()
-        if isfile(cfgPath(clean)) then del(cfgPath(clean)) end
+        if isfile(cfgPath(clean, folder)) then del(cfgPath(clean, folder)) end
     end)
     if ok then
         local keep = {}
-        for _, name in ipairs(readConfigIndex()) do
+        for _, name in ipairs(readConfigIndex(folder)) do
             if name ~= clean then table.insert(keep, name) end
         end
-        writeConfigIndex(keep)
+        writeConfigIndex(keep, folder)
+        -- a deleted config must not stay the auto pick
+        if readAutoName(folder) == clean then writeJson(autoFile(folder), {Name = ""}) end
         self:Notify("Config", "Deleted \"" .. clean .. "\".", 3)
     end
     return ok
 end
 
-function Library:RenameConfig(oldName, newName)
+function Library:RenameConfig(oldName, newName, folder)
     local from = cleanCfgName(oldName)
     local to = cleanCfgName(newName)
     local del = delfile or deletefile
@@ -1997,33 +2075,35 @@ function Library:RenameConfig(oldName, newName)
         return false
     end
     if to == from then return true end
-    if not isfile(cfgPath(from)) then
+    if not isfile(cfgPath(from, folder)) then
         self:Notify("Config", "No config called \"" .. from .. "\".", 4)
         return false
     end
-    if isfile(cfgPath(to)) then
+    if isfile(cfgPath(to, folder)) then
         self:Notify("Config", "There is already a config called \"" .. to .. "\".", 4)
         return false
     end
 
     -- read first: a copy of garbage is worse than a refused rename
-    local data = readJson(cfgPath(from))
+    local data = readJson(cfgPath(from, folder))
     if not data then
         self:Notify("Config", "\"" .. from .. "\" is unreadable, not touching it.", 4)
         return false
     end
-    if not writeJson(cfgPath(to), data) then
+    if not writeJson(cfgPath(to, folder), data) then
         self:Notify("Config", "Cant write to disk here.", 4)
         return false
     end
-    pcall(function() del(cfgPath(from)) end)
+    pcall(function() del(cfgPath(from, folder)) end)
 
     local keep = {}
-    for _, name in ipairs(readConfigIndex()) do
+    for _, name in ipairs(readConfigIndex(folder)) do
         if name ~= from then table.insert(keep, name) end
     end
     table.insert(keep, to)
-    writeConfigIndex(keep)
+    writeConfigIndex(keep, folder)
+    -- the auto pick follows the rename
+    if readAutoName(folder) == from then writeJson(autoFile(folder), {Name = to}) end
 
     self:Notify("Config", "Renamed \"" .. from .. "\" to \"" .. to .. "\".", 3)
     return true
@@ -2033,20 +2113,21 @@ end
 -- folder is invisible to the executor or just holds nothing it recognises
 local configListingLast = 0
 
-function Library:GetConfigs()
+function Library:GetConfigs(folder)
+    folder = folder or CONFIG_FOLDER
     local out = {}
     local seen = {}
     local rawCount = 0
 
     local function add(name)
         if type(name) ~= "string" or name == "" or seen[name] then return end
-        if not configExists(name) then return end
+        if not configExists(name, folder) then return end
         seen[name] = true
         table.insert(out, name)
     end
 
     -- the index is the reliable half, the listing the fresh one
-    for _, name in ipairs(readConfigIndex()) do
+    for _, name in ipairs(readConfigIndex(folder)) do
         add(name)
     end
 
@@ -2055,13 +2136,13 @@ function Library:GetConfigs()
         -- listing back from isfolder. any of them can be absent, so try each
         local listing = nil
         if type(listfolder) == "function" then
-            listing = listfolder(CONFIG_FOLDER)
+            listing = listfolder(folder)
         end
         if type(listing) ~= "table" and type(listfiles) == "function" then
-            listing = listfiles(CONFIG_FOLDER)
+            listing = listfiles(folder)
         end
         if type(listing) ~= "table" and isfolder then
-            local got = isfolder(CONFIG_FOLDER)
+            local got = isfolder(folder)
             if type(got) == "table" then listing = got end
         end
         if type(listing) ~= "table" then return end
@@ -2082,7 +2163,7 @@ function Library:GetConfigs()
 
     -- fold whatever the listing taught us back into the index, but only when it
     -- changed and only when we found something to write
-    local old = readConfigIndex()
+    local old = readConfigIndex(folder)
     table.sort(old)
     local changed = #old ~= #out
     if not changed then
@@ -2094,7 +2175,7 @@ function Library:GetConfigs()
         end
     end
     if changed and #out > 0 then
-        writeConfigIndex(out)
+        writeConfigIndex(out, folder)
     end
 
     return out
@@ -2102,6 +2183,48 @@ end
 
 function Library:GetConfigListingCount()
     return configListingLast
+end
+
+-- the config this folder applies by itself once its window exists. one name
+-- per folder, stored next to the configs, so script 2 never inherits it
+function Library:GetAutoConfig(folder)
+    return readAutoName(folder)
+end
+
+function Library:SetAutoConfig(name, folder)
+    folder = folder or CONFIG_FOLDER
+    local clean = nil
+    if name ~= nil and name ~= "" then
+        clean = cleanCfgName(name)
+        if not clean then
+            self:Notify("Config", "That name has nothing usable in it.", 3)
+            return false
+        end
+        if not configExists(clean, folder) then
+            self:Notify("Config", "There is no config called \"" .. clean .. "\".", 4)
+            return false
+        end
+    end
+    if not writeJson(autoFile(folder), {Name = clean or ""}) then
+        self:Notify("Config", "Cant write to disk here.", 4)
+        return false
+    end
+    if clean then
+        self:Notify("Config", "\"" .. clean .. "\" loads on start.", 3)
+    else
+        self:Notify("Config", "Auto-load off.", 3)
+    end
+    return true
+end
+
+-- run the folder's auto config against a window. called from CreateWindow
+function Library:ApplyAutoConfig(folder, win)
+    local name = readAutoName(folder)
+    if not name then return false end
+    -- the file can be gone while auto.json still names it; say nothing then,
+    -- a startup warning about a config the user already deleted is noise
+    if not configExists(name, folder) then return false end
+    return self:LoadConfig(name, folder, win)
 end
 
 -- ============ modals ============
@@ -3561,23 +3684,35 @@ function Library:CreateWindow(options)
     -- this: it is display text and two scripts can share it. nothing
     -- detectable leaves the shared RUI/Configs alone
     if options.ConfigScope ~= nil then
+        configScopeLocked = true
         applyConfigScope(options.ConfigScope)
-    elseif not configScope then
+    elseif not configScopeLocked then
         local genv = getgenv and getgenv() or nil
         local forced = nil
         if genv and type(genv.RUI_CONFIG_SCOPE) == "string" and genv.RUI_CONFIG_SCOPE ~= "" then
             forced = genv.RUI_CONFIG_SCOPE
         end
         if forced then
+            configScopeLocked = true
             applyConfigScope(forced)
         else
+            -- getcallingscript first, chunk name second. the identity keeps
+            -- two same-named scripts out of one folder via owner.json
             local id, nm = scriptIdentity()
-            local clean = nm and cleanScopeName(nm) or nil
-            -- claimScope returns nil when a dozen ids already hold the name,
-            -- same outcome as no name at all: the shared folder
-            applyConfigScope(clean and claimScope(clean, id) or nil)
+            local srcName, srcRaw = chunkScope()
+            local guess = cleanScopeName(nm or srcName or "")
+            local identity = id or (srcRaw and ("chunk|" .. srcRaw)) or nil
+            if guess then
+                -- claimScope returns nil when a dozen ids already hold the
+                -- name, same outcome as no name at all: the shared folder
+                applyConfigScope(claimScope(guess, identity))
+            else
+                applyConfigScope(nil)
+                warnNoScope()
+            end
         end
     end
+
 
     -- set while the key gate is up so the window keybind/escape stop working
     local gateActive = false
@@ -3872,6 +4007,10 @@ function Library:CreateWindow(options)
     addTrafficHover(maxVisual, Color3.fromRGB(39, 201, 63))
     
     local windowObj = {
+        -- the config folder this window reads and writes. travels with the
+        -- window so a shared library instance still keeps scripts apart
+        ConfigScope = configScope,
+        ConfigFolder = CONFIG_FOLDER,
         Tabs = {},
         CurrentTab = nil,
         CanvasGroup = canvasGroup,
@@ -6505,8 +6644,25 @@ if tabObj.Background then
 
     -- the changelog the About tab renders, newest first. nothing in this file ships
     -- without an entry here, see the note in the header
-    local RUI_VERSION = "v2.7"
+    local RUI_VERSION = "v2.8"
     local RUI_CHANGELOG = {
+        {
+            Version = "v2.8",
+            Date = "12/01",
+            Groups = {
+                {Name = "Config", Items = {
+                    "Every config call now names the folder it works on. One library instance can serve two scripts with two folders and neither lists the other's saves.",
+                    "A window carries its own ConfigFolder, and the Config tab reads and writes that folder instead of the library default.",
+                    "New scope rung under the calling script: the chunk the caller was compiled from, =name.lua or @path. A loadstring blob has no stable name and is refused rather than guessed.",
+                    "Auto-load: star a config and its folder applies it by itself once its window exists. The star lives in auto.json beside the configs, one per folder, so another script never inherits it.",
+                    "SetAutoConfig(name, folder), GetAutoConfig(folder) and ApplyAutoConfig(folder, win) are public. Rename moves the star, Delete clears it.",
+                    "A scope chosen on purpose locks the folder: a second CreateWindow no longer re-detects and moves it. With nothing detectable the folder is RUI/Configs and one console line says so."
+                }},
+                {Name = "Dialogs", Items = {
+                    "The Config tab row gained a star button between Load and the pencil, so the list is Load, star, rename, delete."
+                }}
+            }
+        },
         {
             Version = "v2.7",
             Date = "12/01",
@@ -7490,7 +7646,7 @@ if tabObj.Background then
         local saveCard, saveLayout = makeCard(10, "save", "Save Current")
         local saveHint = mk("TextLabel", {
             Parent = saveCard, Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, LayoutOrder = 2,
-            Text = "Theme, layout, open tab and every flag. Saves into " .. Library:GetConfigFolder() .. ".",
+            Text = "Theme, layout, open tab and every flag. Saves into " .. windowObj.ConfigFolder .. ".",
             Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd
         })
@@ -7525,7 +7681,7 @@ if tabObj.Background then
                 Library:Notify("Configs", "That name has nothing usable in it.", 3)
                 return
             end
-            if Library:SaveConfig(clean) then
+            if Library:SaveConfig(clean, windowObj.ConfigFolder, windowObj) then
                 nameBox.Text = clean
                 renderList()
             end
@@ -7550,9 +7706,17 @@ if tabObj.Background then
         track(refreshBtn.MouseButton1Click:Connect(function()
             if touchDragged() then return end
             local n = renderList()
-            local folder = Library:GetConfigFolder()
+            local folder = windowObj.ConfigFolder
             Library:Notify("Configs", n == 0 and ("Nothing saved in " .. folder .. ".") or (n .. (n == 1 and " file in " or " files in ") .. folder .. "."), 3)
         end))
+
+        local autoHint = mk("TextLabel", {
+            Parent = listCard, Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, LayoutOrder = 3,
+            Text = "Star a config and this script applies it by itself on the next start.",
+            Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(autoHint, "TextColor3", "SubText")
 
         local listFrame = mk("ScrollingFrame", {
             Parent = listCard, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 0,
@@ -7606,8 +7770,8 @@ if tabObj.Background then
                 end
             end
 
-            local names = Library:GetConfigs()
-            local folder = Library:GetConfigFolder()
+            local names = Library:GetConfigs(windowObj.ConfigFolder)
+            local folder = windowObj.ConfigFolder
             saveHint.Text = "Theme, layout, open tab and every flag. Saves into " .. folder .. "."
             countLbl.Text = #names == 0 and "none" or (#names == 1 and "1 file" or (#names .. " files"))
 
@@ -7644,16 +7808,16 @@ if tabObj.Background then
                 end))
 
                 -- 10px outer padding, 4px between controls, right to left:
-                -- delete, rename, load, then the name takes whatever is left
+                -- delete, rename, auto, load, then the name takes what is left
                 local nameLbl = mk("TextLabel", {
-                    Parent = row, Position = UDim2.new(0, 10, 0, 0), Size = UDim2.new(1, -128, 1, 0),
+                    Parent = row, Position = UDim2.new(0, 10, 0, 0), Size = UDim2.new(1, -154, 1, 0),
                     BackgroundTransparency = 1, Text = entryName, Font = Enum.Font.GothamMedium, TextSize = 12,
                     TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
                 })
                 Theme:Register(nameLbl, "TextColor3", "Text")
 
                 local loadBtn = mk("TextButton", {
-                    Parent = row, Position = UDim2.new(1, -114, 0.5, -11), Size = UDim2.new(0, 52, 0, 22),
+                    Parent = row, Position = UDim2.new(1, -140, 0.5, -11), Size = UDim2.new(0, 52, 0, 22),
                     BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
                 })
                 Theme:Register(loadBtn, "BackgroundColor3", "Section")
@@ -7661,10 +7825,30 @@ if tabObj.Background then
                 hover(loadBtn, loadStroke, trackRow, "Section")
                 trackRow(loadBtn.MouseButton1Click:Connect(function()
                     if touchDragged() then return end
-                    if Library:LoadConfig(entryName) then
+                    if Library:LoadConfig(entryName, windowObj.ConfigFolder, windowObj) then
                         nameBox.Text = entryName
                         renderList()
                     end
+                end))
+
+                -- star: this config is the one the script applies on its own.
+                -- lives in the folder, so another script never inherits it
+                local autoHere = Library:GetAutoConfig(windowObj.ConfigFolder) == entryName
+                local autoBtn = mk("TextButton", {
+                    Parent = row, Position = UDim2.new(1, -84, 0.5, -11), Size = UDim2.new(0, 22, 0, 22),
+                    BackgroundColor3 = Theme.Themes.Default.Section, BorderSizePixel = 0, Text = "", AutoButtonColor = false
+                })
+                Theme:Register(autoBtn, "BackgroundColor3", "Section")
+                local autoStroke = dressButton(autoBtn, "", autoHere and "star" or "star-off", autoHere and Theme.Themes.Default.Accent or nil, 12)
+                hover(autoBtn, autoStroke, trackRow, "Section")
+                trackRow(autoBtn.MouseButton1Click:Connect(function()
+                    if touchDragged() then return end
+                    if autoHere then
+                        Library:SetAutoConfig(nil, windowObj.ConfigFolder)
+                    else
+                        Library:SetAutoConfig(entryName, windowObj.ConfigFolder)
+                    end
+                    renderList()
                 end))
 
                 local renameBtn = mk("TextButton", {
@@ -7693,7 +7877,7 @@ if tabObj.Background then
                                 return
                             end
                             if clean == entryName then return end
-                            if Library:RenameConfig(entryName, clean) then
+                            if Library:RenameConfig(entryName, clean, windowObj.ConfigFolder) then
                                 nameBox.Text = clean
                                 renderList()
                             end
@@ -7712,9 +7896,9 @@ if tabObj.Background then
                     if touchDragged() then return end
                     Library:Confirm(
                         "Delete Config?",
-                        "Removes \"" .. entryName .. "\" from " .. Library:GetConfigFolder() .. " for good.",
+                        "Removes \"" .. entryName .. "\" from " .. windowObj.ConfigFolder .. " for good.",
                         function()
-                            Library:DeleteConfig(entryName)
+                            Library:DeleteConfig(entryName, windowObj.ConfigFolder)
                             renderList()
                         end,
                         {Icon = "trash-2", Confirm = "Delete", ConfirmIcon = "trash-2", Danger = true}
@@ -8785,7 +8969,16 @@ if tabObj.Background then
         task.spawn(function()
             task.wait(0.6)
             if not self.Unloaded then
-                self:LoadConfig(options.Config)
+                self:LoadConfig(options.Config, windowObj.ConfigFolder, windowObj)
+            end
+        end)
+    else
+        -- the starred config of this folder, applied by itself. explicit
+        -- options.Config wins over it, and a folder with no star stays put
+        task.spawn(function()
+            task.wait(0.6)
+            if not self.Unloaded then
+                self:ApplyAutoConfig(windowObj.ConfigFolder, windowObj)
             end
         end)
     end
