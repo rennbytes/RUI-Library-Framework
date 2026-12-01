@@ -6654,7 +6654,9 @@ if tabObj.Background then
                 {Name = "Config", Items = {
                     "The Config tab list is a picker now: a row selects, the buttons under the list act on it. Load, Star, Rename and Delete are 32px tall, reachable with a thumb instead of a 22px icon inside each row.",
                     "Rows are 36px, the selected one carries an accent rail and accent text, and a star means that config runs on start. Nothing is acted on without a selection, the buttons dim and say so.",
-                    "Rename keeps the selection on the new name, Delete drops it, and a selection whose file disappeared is cleared on the next rescan."
+                    "Star keeps one label in both states, the filled glyph and its accent tint show whether the picked config already runs on start.",
+                    "Rename keeps the selection on the new name, Delete drops it, and a selection whose file disappeared is cleared on the next rescan.",
+                    "The tab breaks its cards on the shared 4px accent bar every other tab uses, not on a 1px hairline of its own."
                 }},
                 {Name = "Customize", Items = {
                     "The window pop-in ended on the 90% default no matter what was saved, so a re-execute with 100% on the slider looked default. It now lands on the saved opacity, and the shadow starts at the matching transparency."
@@ -7588,20 +7590,6 @@ if tabObj.Background then
             return card, cardLayout, header
         end
 
-        -- hairline between two cards, same border colour the strokes use
-        local function cardSeparator(order)
-            local sep = mk("Frame", {
-                Parent = scroll,
-                Size = UDim2.new(1, -20, 0, 1),
-                BackgroundColor3 = Theme.Themes.Default.Border,
-                BackgroundTransparency = 0.5,
-                BorderSizePixel = 0,
-                LayoutOrder = order
-            })
-            Theme:Register(sep, "BackgroundColor3", "Border")
-            return sep
-        end
-
         -- neutral surface, colour only in the glyph, same rule as the sections
         local function dressButton(btn, text, iconName, tint, iconSize)
             mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 6)})
@@ -7643,6 +7631,13 @@ if tabObj.Background then
             end))
         end
 
+        -- the selection outlives the rows: they are rebuilt on every rescan.
+        -- declared before clearRowConns on purpose, a local declared after a
+        -- function that reads it compiles to a global read and stays nil
+        local selectedName = nil
+        local rowPainters = {}
+        local syncActions
+
         -- rows are destroyed and rebuilt on every rescan, their connections go with them
         local rowConns = {}
         local function trackRow(c)
@@ -7658,10 +7653,6 @@ if tabObj.Background then
         end
 
         local renderList, RefreshConfigLayout
-        -- the selection outlives the rows: they are rebuilt on every rescan
-        local selectedName = nil
-        local rowPainters = {}
-        local syncActions
 
         local saveCard, saveLayout = makeCard(10, "save", "Save Current")
         local saveHint = mk("TextLabel", {
@@ -7707,7 +7698,7 @@ if tabObj.Background then
             end
         end))
 
-        cardSeparator(15)
+        addCardSeparator(scroll, 15)
 
         local listCard, listCardLayout, listHeader = makeCard(20, "folder", "Saved Configs", 140)
         local countLbl = mk("TextLabel", {
@@ -7826,11 +7817,10 @@ if tabObj.Background then
             setActionEnabled(renameAction, on)
             setActionEnabled(deleteAction, on)
             local starred = on and Library:GetAutoConfig(windowObj.ConfigFolder) == selectedName
-            local lbl = partOf(starAction, "TextLabel")
-            if lbl then lbl.Text = starred and "Unstar" or "Star" end
+            -- the label never changes: the glyph and its tint carry the state
             local ic = partOf(starAction, "ImageLabel")
             if ic then
-                setIcon(ic, starred and "star-off" or "star")
+                setIcon(ic, starred and "star" or "star-off")
                 ic.ImageColor3 = starred and Theme.Themes.Default.Accent or Theme.Themes.Default.Text
             end
         end
@@ -7907,7 +7897,7 @@ if tabObj.Background then
         end))
         syncActions()
 
-        cardSeparator(25)
+        addCardSeparator(scroll, 25)
 
         local resetCard, resetLayout = makeCard(30, "rotate-cw", "Reset")
         local resetHint = mk("TextLabel", {
