@@ -31,6 +31,7 @@ local GuiService = cloneref(game:GetService("GuiService"))
 local Workspace = cloneref(game:GetService("Workspace"))
 local VirtualUser = cloneref(game:GetService("VirtualUser"))
 local ContextActionService = cloneref(game:GetService("ContextActionService"))
+local ContentProvider = cloneref(game:GetService("ContentProvider"))
 
 -- bound while the key gate is up so movement/jump and the movement keys are sunk
 local GATE_BLOCK_ACTION = "RUI_KeyGate_Block"
@@ -66,6 +67,8 @@ local DANGER = Color3.fromRGB(235, 90, 90)
 
 -- brand mark for the discord card
 local FINWARE_LOGO = "rbxassetid://103866974683905"
+-- wide hub artwork for the discord card banner
+local FINWARE_HUB_BANNER = "rbxassetid://108918879770230"
 
 -- toggle paint fns, so SetTheme can refresh them (declared up here
 -- cause Theme is defined before Library)
@@ -1337,6 +1340,14 @@ local flagSyncing = {}
 -- first build of that element fires the callback once so the feature is on, not
 -- just drawn as on
 local flagPending = {}
+-- consumer callbacks by flag, captured at Create* time so a config load can
+-- activate unbuilt tabs immediately instead of waiting for their first open
+local flagCallbacks = {}
+local function registerFlagCallback(name, callback)
+    if name and type(callback) == "function" then
+        flagCallbacks[name] = callback
+    end
+end
 
 local function registerFlagObject(name, obj)
     if not name then return end
@@ -1680,6 +1691,69 @@ end
 savedUi.Opacity = clampOpacity(savedUi.Opacity)
 
 -- main lib
+-- teleport survival: executors expose queue_on_teleport (names vary), and
+-- the queued string runs in the next place. scripts that teleport lobby ->
+-- game queue their boot code here so nothing needs a manual re-execute.
+-- the toggle is its own preference (RUI/queue.cfg), deliberately outside
+-- the config system: off means off, on every execute, until turned back on
+local QUEUE_FILE = "RUI/queue.cfg"
+local queueTpOn = true
+do
+    local ok, raw = pcall(function()
+        if isfile and readfile and isfile(QUEUE_FILE) then return readfile(QUEUE_FILE) end
+    end)
+    if ok and type(raw) == "string" and raw:gsub("%s", "") == "0" then
+        queueTpOn = false
+    end
+end
+local function writeQueuePref()
+    if not writefile then return end
+    pcall(function()
+        if isfolder and not isfolder("RUI") then makefolder("RUI") end
+        writefile(QUEUE_FILE, queueTpOn and "1" or "0")
+    end)
+end
+-- places the auto-queue supports: the FinWare games plus the Find The
+-- Anomaly lobbies that route into it
+local QUEUE_PLACES = {
+    [130878180532794] = true, -- RoChess
+    [99793886804887] = true, -- Minesweeper Duels
+    [89083628291452] = true, -- Chess Duels
+    [99228700827400] = true, -- Chess Battle
+    [79041347180731] = true, -- Checkmate
+    [80635699394381] = true, -- BloxChess
+    [125517737144798] = true, -- WordConnect
+    [108355946845857] = true, -- Find The Anomaly
+    [104950695908342] = true, -- Find The Anomaly lobby
+    [100215606043861] = true, -- Find The Anomaly lobby (alt)
+}
+local function queueReload(code)
+    if not queueTpOn then return false end
+    if type(code) ~= "string" or code == "" then return false end
+    local q = queue_on_teleport or queueonteleport
+    if type(q) ~= "function" and syn and type(syn.queue_on_teleport) == "function" then
+        q = syn.queue_on_teleport
+    end
+    if type(q) ~= "function" then return false end
+    local ok = pcall(q, code)
+    return ok == true
+end
+
+-- at load, re-queue the Aegis loader (plus any consumer code parked in
+-- _G.RUI_TELEPORT_CODE) so a teleport lands with the gate already coming
+-- up. with auto-submit remembered, the handoff is near-instant there too
+local function autoQueueReload()
+    if not QUEUE_PLACES[game.PlaceId] then return end
+    local genv = (getgenv and getgenv()) or _G
+    local code = 'loadstring(game:HttpGet("https://api.aegisloader.com/loader/QhEnmpFVE9"))()'
+    local extra = genv and genv.RUI_TELEPORT_CODE
+    if type(extra) == "string" and extra ~= "" then
+        code = code .. "\n" .. extra
+    end
+    queueReload(code)
+end
+autoQueueReload()
+
 local Library = {
     Windows = {},
     Unloaded = false,
@@ -1690,6 +1764,11 @@ local Library = {
     Debug = false,
     Gate = nil
 }
+
+-- queue a code string to run after the next teleport (see queueReload)
+function Library:QueueOnTeleport(code)
+    return queueReload(code)
+end
 
 function Library:SafeCallback(callback, ...)
     if not callback then return end
@@ -1902,6 +1981,7 @@ function Library:Unload()
     table.clear(savedFlags)
     table.clear(flagSyncing)
     table.clear(flagPending)
+    table.clear(flagCallbacks)
     table.clear(flagValues)
     table.clear(toggleRefresh)
     table.clear(Library.Windows)
@@ -1918,6 +1998,7 @@ end
 local function packFlags()
     local out = {}
     for name, def in pairs(flagDefs) do
+        if name == "queueTeleport" then continue end
         local val = flagValues[name]
         if val == nil then
             val = def.Default
@@ -1938,6 +2019,7 @@ end
 local function unpackFlags(packed)
     if type(packed) ~= "table" then return end
     for name, raw in pairs(packed) do
+        if name == "queueTeleport" then continue end
         local def = flagDefs[name]
         if def then
             local val = raw
@@ -1956,7 +2038,14 @@ local function unpackFlags(packed)
             -- nothing built to apply to, so the first build has to fire the
             -- callback or the feature stays off with its toggle drawn on
             if changed and not savedFlags[name] then
-                flagPending[name] = true
+                local cb = flagCallbacks[name]
+                if cb then
+                    -- fire now so unbuilt tabs are live without a visit;
+                    -- the first build then only paints, never refires
+                    Library:SafeCallback(cb, val)
+                else
+                    flagPending[name] = true
+                end
             end
         end
     end
@@ -3317,7 +3406,7 @@ function Library:DiscordCard(link)
     link = link or "https://discord.com/invite/D9aNaPSpNw"
     local parent = getModalGui()
     local CARD_W = 340
-    local CARD_H = 326
+    local CARD_H = 342
     local PAD = 20
     local owned = {}
     local closed = false
@@ -3381,35 +3470,27 @@ function Library:DiscordCard(link)
         ZIndex = 106
     })
 
-    -- banner: accent wash that dies into the card body, clipped by the corners
-    local banner = mk("Frame", {
+    -- banner: hub artwork cropped to the strip, card corners clip it
+    local bannerImg = mk("ImageLabel", {
         Parent = card,
-        Size = UDim2.new(1, 0, 0, 96),
-        BackgroundColor3 = Theme.Themes.Default.Accent,
-        BorderSizePixel = 0
-    })
-    Theme:Register(banner, "BackgroundColor3", "Accent")
-    mk("UIGradient", {
-        Parent = banner,
-        Rotation = 90,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.6),
-            NumberSequenceKeypoint.new(0.55, 0.85),
-            NumberSequenceKeypoint.new(1, 1)
-        })
+        Size = UDim2.new(1, 0, 0, 110),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Image = FINWARE_HUB_BANNER,
+        ScaleType = Enum.ScaleType.Crop
     })
 
-    -- the app mark straddles the banner edge like a store card. the logo brings
-    -- its own plate, so the frame behind it is a ring only
+    -- the app mark straddles the banner edge like a store card, on a plate the
+    -- color of the card body so it reads as one piece with the popup
     local markRing = mk("Frame", {
         Parent = card,
-        Size = UDim2.new(0, 64, 0, 64),
-        Position = UDim2.new(0, PAD, 0, 64),
-        BackgroundTransparency = 1,
+        Size = UDim2.new(0, 72, 0, 72),
+        Position = UDim2.new(0, PAD - 4, 0, 74),
         BorderSizePixel = 0,
         ZIndex = 101
     })
-    mk("UICorner", {Parent = markRing, CornerRadius = UDim.new(0, 16)})
+    Theme:Register(markRing, "BackgroundColor3", "Container")
+    mk("UICorner", {Parent = markRing, CornerRadius = UDim.new(0, 20)})
     Theme:Register(mk("UIStroke", {
         Parent = markRing, Thickness = 1,
         Color = Theme.Themes.Default.Border, Transparency = 0.45
@@ -3417,7 +3498,7 @@ function Library:DiscordCard(link)
     local mark = mk("ImageLabel", {
         Parent = card,
         Size = UDim2.new(0, 64, 0, 64),
-        Position = UDim2.new(0, PAD, 0, 64),
+        Position = UDim2.new(0, PAD, 0, 78),
         BackgroundTransparency = 1,
         Image = FINWARE_LOGO,
         ScaleType = Enum.ScaleType.Fit,
@@ -3435,7 +3516,7 @@ function Library:DiscordCard(link)
 
     local nameRow = mk("Frame", {
         Parent = card,
-        Position = UDim2.new(0, PAD, 0, 136),
+        Position = UDim2.new(0, PAD, 0, 150),
         Size = UDim2.new(1, -PAD * 2, 0, 24),
         BackgroundTransparency = 1
     })
@@ -3467,7 +3548,7 @@ function Library:DiscordCard(link)
     local dot = Color3.fromRGB(95, 211, 122)
     local statsLbl = mk("TextLabel", {
         Parent = card,
-        Position = UDim2.new(0, PAD, 0, 164),
+        Position = UDim2.new(0, PAD, 0, 178),
         Size = UDim2.new(1, -PAD * 2, 0, 16),
         BackgroundTransparency = 1,
         RichText = true,
@@ -3482,7 +3563,7 @@ function Library:DiscordCard(link)
 
     local bodyLbl = mk("TextLabel", {
         Parent = card,
-        Position = UDim2.new(0, PAD, 0, 188),
+        Position = UDim2.new(0, PAD, 0, 202),
         Size = UDim2.new(1, -PAD * 2, 0, 66),
         BackgroundTransparency = 1,
         Text = "FinWare is still new. Chess helpers for RoChess and Chess Duels are live and BloxChess just landed. Keys, updates and fixes get posted in the server first.",
@@ -3672,6 +3753,25 @@ function Library:SetKeyTime(expires)
     end
 end
 
+-- asset preload for the loading intro: runs once, later windows open
+-- straight away since the cache is already warm
+local assetsPreloaded = false
+local function preloadList()
+    local out, seen = {}, {}
+    local function add(id)
+        if type(id) == "string" and id ~= "" and not seen[id] then
+            seen[id] = true
+            table.insert(out, id)
+        end
+    end
+    add("rbxassetid://135129405125661") -- FinWare.F first: the loading mark must land before the veil does
+    for _, id in pairs(ICONS) do add(id) end
+    add(FINWARE_LOGO)
+    add(FINWARE_HUB_BANNER)
+    add("rbxassetid://13192868549") -- addShadow plate
+    return out
+end
+
 function Library:CreateWindow(options)
     options = options or {}
     -- Unload sets this so repeated unloads no-op. a fresh window means a fresh
@@ -3769,7 +3869,7 @@ function Library:CreateWindow(options)
     -- active swallows clicks so they dont reach the game behind the window
     local canvasGroup = mk("CanvasGroup", {
         Parent = gui,
-        Size = UDim2.new(0, 0, 0, 40), -- starts tiny for the anim
+        Size = UDim2.new(0, math.min(340, size.X.Offset), 0, 144), -- loading card first, expands when assets land
         Position = UDim2.new(0.5, 0, 0.5, 0),
         AnchorPoint = Vector2.new(0.5, 0.5),
         ClipsDescendants = true,
@@ -3802,12 +3902,161 @@ function Library:CreateWindow(options)
     -- so a re-execute with 100% saved looked untouched
     addShadow(shadowFrame, 0.4 + 0.6 * savedUi.Opacity, 25)
 
-    tween(canvasGroup, {GroupTransparency = savedUi.Opacity, Size = size}, 0.6, Enum.EasingStyle.Quint)
-    task.delay(0.6, function()
+    -- pop-in lands on the saved opacity first so the loading strip is
+    -- readable; the expand waits for the asset preload below
+    tween(canvasGroup, {GroupTransparency = savedUi.Opacity}, 0.25, Enum.EasingStyle.Quad)
+
+    -- loading veil over the whole card while assets preload: header stays
+    -- hidden behind it, and the window expands only when the cache is warm,
+    -- so crossing tabs later never waits on an icon or image resolving. mac
+    -- boot style: centered mark, wordmark, one thin accent pill, status under it
+    local loadVeil = mk("CanvasGroup", {
+        Parent = canvasGroup,
+        Position = UDim2.new(0, 0, 0, 0),
+        Size = UDim2.new(1, 0, 1, 0),
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 200
+    })
+    Theme:Register(loadVeil, "BackgroundColor3", "Background")
+    local loadMark = mk("ImageLabel", {
+        Parent = loadVeil,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 16),
+        Size = UDim2.new(0, 48, 0, 48),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://135129405125661", -- FinWare.F mark
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 201
+    })
+    mk("UICorner", {Parent = loadMark, CornerRadius = UDim.new(0, 13)})
+    local loadTitle = mk("TextLabel", {
+        Parent = loadVeil,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 72),
+        Size = UDim2.new(0, 300, 0, 20),
+        BackgroundTransparency = 1,
+        Text = "FinWare",
+        Font = Enum.Font.GothamBold,
+        TextSize = 16,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = 201
+    })
+    Theme:Register(loadTitle, "TextColor3", "Text")
+    local loadTrack = mk("Frame", {
+        Parent = loadVeil,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 100),
+        Size = UDim2.new(0, 220, 0, 6),
+        BorderSizePixel = 0,
+        ZIndex = 201
+    })
+    Theme:Register(loadTrack, "BackgroundColor3", "Section")
+    mk("UICorner", {Parent = loadTrack, CornerRadius = UDim.new(1, 0)})
+    local loadFill = mk("Frame", {
+        Parent = loadTrack,
+        Size = UDim2.new(0, 0, 1, 0),
+        BorderSizePixel = 0,
+        ZIndex = 202
+    })
+    Theme:Register(loadFill, "BackgroundColor3", "Accent")
+    mk("UICorner", {Parent = loadFill, CornerRadius = UDim.new(1, 0)})
+    local loadStatus = mk("TextLabel", {
+        Parent = loadVeil,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 114),
+        Size = UDim2.new(0, 300, 0, 14),
+        BackgroundTransparency = 1,
+        Text = "Loading assets...",
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        ZIndex = 201
+    })
+    Theme:Register(loadStatus, "TextColor3", "SubText")
+    track(loadVeil)
+
+    local introDone = false
+    local introTargetSize = nil
+    local dragBar = nil
+    local function finishLoading()
+        if not canvasGroup or not canvasGroup.Parent then return end
+        tween(loadFill, {Size = UDim2.new(1, 0, 1, 0)}, 0.2, Enum.EasingStyle.Quad)
+        tween(loadStatus, {TextTransparency = 1}, 0.12, Enum.EasingStyle.Quad)
+        task.wait(0.13)
+        if not canvasGroup.Parent then return end
+        loadStatus.Text = "Finishing up..."
+        tween(loadStatus, {TextTransparency = 0}, 0.12, Enum.EasingStyle.Quad)
+        task.wait(0.2)
+        if not canvasGroup.Parent then return end
+        introDone = true
+        -- veil fades out over the expand instead of cutting away. the pill
+        -- only appears now, under the growing window
+        if dragBar and dragBar.Parent then
+            dragBar.Visible = true
+        end
         if shadowFrame and shadowFrame.Parent then
             shadowFrame.Visible = true
+            local sh = shadowFrame:FindFirstChild("Shadow")
+            if sh then
+                sh.ImageTransparency = 1
+                tween(sh, {ImageTransparency = 0.4 + 0.6 * savedUi.Opacity}, 0.3, Enum.EasingStyle.Quad)
+            end
         end
-    end)
+        tween(canvasGroup, {Size = introTargetSize or size}, 0.55, Enum.EasingStyle.Quint)
+        tween(loadVeil, {GroupTransparency = 1}, 0.3, Enum.EasingStyle.Quad)
+        task.delay(0.32, function()
+            if loadVeil and loadVeil.Parent then loadVeil:Destroy() end
+        end)
+    end
+
+    if assetsPreloaded then
+        task.spawn(function()
+            task.wait(0.35)
+            finishLoading()
+        end)
+    else
+        assetsPreloaded = true
+        task.spawn(function()
+            local list = preloadList()
+            local total = math.max(1, #list)
+            local loaded = 0
+            local startedAt = os.clock()
+            local doneFlag = false
+            -- bar catches up smoothly instead of staircasing per asset
+            local shown = 0
+            task.spawn(function()
+                while loadFill.Parent do
+                    local target = math.clamp(loaded / total, 0, 1)
+                    if math.abs(target - shown) > 0.001 then
+                        shown += (target - shown) * 0.18
+                    else
+                        shown = target
+                    end
+                    loadFill.Size = UDim2.new(shown, 0, 1, 0)
+                    task.wait()
+                end
+            end)
+            task.spawn(function()
+                pcall(function()
+                    ContentProvider:PreloadAsync(list, function()
+                        loaded += 1
+                    end)
+                end)
+                doneFlag = true
+            end)
+            -- a hung asset must not hold the window hostage; anything still
+            -- resolving keeps going in the background
+            local deadline = startedAt + 10
+            while not doneFlag and os.clock() < deadline do
+                task.wait(0.1)
+            end
+            -- keep the strip up long enough to read as a load, not a flash
+            local minWait = startedAt + 0.9
+            if os.clock() < minWait then task.wait(minWait - os.clock()) end
+            finishLoading()
+        end)
+    end
 
     -- keep shadow glued to the window
     track(canvasGroup:GetPropertyChangedSignal("Position"):Connect(function()
@@ -3843,7 +4092,7 @@ function Library:CreateWindow(options)
     })
     track(dragBarGui)
 
-    local dragBar = mk("TextButton", {
+    dragBar = mk("TextButton", {
         Name = "BottomDragBar",
         Parent = dragBarGui,
         Size = UDim2.new(0, 120, 0, 24),
@@ -3855,6 +4104,7 @@ function Library:CreateWindow(options)
         AutoButtonColor = false,
         Visible = true
     })
+    dragBar.Visible = false -- shown by finishLoading, pill under the loading card reads broken
 
     local dragBarVisual = mk("Frame", {
         Name = "Visual",
@@ -3886,7 +4136,7 @@ function Library:CreateWindow(options)
             local canvasSize = canvasGroup.AbsoluteSize
             local targetX = canvasAbs.X + canvasSize.X/2
             -- keep the hitbox on screen when the window sits near the bottom
-            local targetY = math.min(canvasAbs.Y + canvasSize.Y + 65, curViewport.Y - 40)
+            local targetY = math.clamp(canvasAbs.Y + canvasSize.Y + 65, 40, math.max(40, curViewport.Y - 40))
 
             if not snapped then
                 -- first frame: start at the target instead of flying in from 0,0
@@ -5941,6 +6191,7 @@ function Library:CreateWindow(options)
                 end
                 if not flagName then flagName = nextFlag() end
                 registerFlag(flagName, default or "", "Input")
+                registerFlagCallback(flagName, callback)
                 local h = stateHandle(flagName, default or "", "Input")
                 table.insert(secDef.Components, {Type = "Input", Name = a, Default = default or "", Placeholder = placeholder, Callback = callback, Flag = flagName, Icon = iconName})
                 return h
@@ -5957,6 +6208,7 @@ function Library:CreateWindow(options)
                 end
                 if not flagName then flagName = nextFlag() end
                 registerFlag(flagName, default, "Keybind")
+                registerFlagCallback(flagName, callback)
                 local h = stateHandle(flagName, default, "Keybind")
                 table.insert(secDef.Components, {Type = "Keybind", Name = a, Default = default, Callback = callback, Flag = flagName, Icon = iconName})
                 return h
@@ -5973,6 +6225,7 @@ function Library:CreateWindow(options)
                 end
                 if not flagName then flagName = nextFlag() end
                 registerFlag(flagName, default, "Toggle")
+                registerFlagCallback(flagName, callback)
                 local h = stateHandle(flagName, default, "Toggle")
                 table.insert(secDef.Components, {Type = "Toggle", Name = a, Default = default, Callback = callback, Flag = flagName, Icon = iconName})
                 return h
@@ -5995,6 +6248,7 @@ function Library:CreateWindow(options)
                 max = max or 100
                 if max < min then min, max = max, min end
                 registerFlag(flagName, default, "Slider")
+                registerFlagCallback(flagName, callback)
                 flagDefs[flagName].Min = min
                 flagDefs[flagName].Max = max
                 local h = stateHandle(flagName, default, "Slider")
@@ -6014,6 +6268,7 @@ function Library:CreateWindow(options)
                 end
                 if not flagName then flagName = nextFlag() end
                 registerFlag(flagName, default, "Dropdown")
+                registerFlagCallback(flagName, callback)
                 local h = stateHandle(flagName, default, "Dropdown")
                 local compDef = {Type = "Dropdown", Name = a, Items = items, Default = default, Callback = callback, Flag = flagName, Icon = iconName}
                 table.insert(secDef.Components, compDef)
@@ -6672,7 +6927,7 @@ if tabObj.Background then
                     "A window carries its own ConfigFolder, and the Config tab reads and writes that folder instead of the library default.",
                     "New scope rung under the calling script: the chunk the caller was compiled from, =name.lua or @path. A loadstring blob has no stable name and is refused rather than guessed.",
                     "Auto-load: star a config and its folder applies it by itself once its window exists. The star lives in auto.json beside the configs, one per folder, so another script never inherits it.",
-                    "SetAutoConfig(name, folder), GetAutoConfig(folder) and ApplyAutoConfig(folder, win) are public. Rename moves the star, Delete clears it.",
+                    "SetAutoConfig(name, folder), GetAutoConfig(folder) and ApplyAutoConfig(folder, win) are public. Rename moves Auto, Delete clears it.",
                     "A scope chosen on purpose locks the folder: a second CreateWindow no longer re-detects and moves it. With nothing detectable the folder is RUI/Configs and one console line says so."
                 }},
                 {Name = "Dialogs", Items = {
@@ -7723,7 +7978,7 @@ if tabObj.Background then
 
         local autoHint = mk("TextLabel", {
             Parent = listCard, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, LayoutOrder = 2,
-            Text = "Tap a config, then use the buttons under the list. A starred config applies itself on the next start.",
+            Text = "Tap a config, then use the buttons under the list. An Auto config applies itself on the next start.",
             Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
             TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top
         })
@@ -7774,7 +8029,7 @@ if tabObj.Background then
             hover(btn, stroke, track)
             return btn
         end
-        local starAction = actionSlot(1, "Star", "star", nil)
+        local starAction = actionSlot(1, "Auto", "zap", nil)
         local renameAction = actionSlot(2, "Rename", "pencil", nil)
         local deleteAction = actionSlot(3, "Delete", "trash-2", DANGER)
 
@@ -7820,7 +8075,7 @@ if tabObj.Background then
             -- the label never changes: the glyph and its tint carry the state
             local ic = partOf(starAction, "ImageLabel")
             if ic then
-                setIcon(ic, starred and "star" or "star-off")
+                setIcon(ic, starred and "zap" or "zap-off")
                 ic.ImageColor3 = starred and Theme.Themes.Default.Accent or Theme.Themes.Default.Text
             end
         end
@@ -7985,8 +8240,8 @@ if tabObj.Background then
                     BackgroundTransparency = 1, Text = entryName, Font = Enum.Font.GothamMedium, TextSize = 13,
                     TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
                 })
-                -- the star reads at a glance without adding a button per row
-                local autoIc = mkIcon("star", row, 13, "Accent", {Position = UDim2.new(1, -26, 0.5, -7)})
+                -- the zap reads at a glance without adding a button per row
+                local autoIc = mkIcon("zap", row, 13, "Accent", {Position = UDim2.new(1, -26, 0.5, -7)})
                 if autoIc then autoIc.Visible = autoName == entryName end
 
                 local hovered = false
@@ -8954,6 +9209,11 @@ if tabObj.Background then
     generalSec:CreateToggle("Enable Notifications", true, function(val)
         notifs.Enabled = val
     end, nil, "bell")
+    nextFlag() -- burn an auto number so naming this toggle does not shift __flag numbering elsewhere
+    generalSec:CreateToggle("Queue on teleport", queueTpOn, function(v)
+        queueTpOn = v and true or false
+        writeQueuePref()
+    end, "queueTeleport", "zap")
     generalSec:CreateDivider()
     generalSec:CreateLabel("Session", "These only affect this execution.")
     generalSec:CreateButton("Destroy UI", function()
@@ -9049,9 +9309,14 @@ if tabObj.Background then
             targetW, targetH = w, h
             windowObj.Maximized = false
             windowObj.Minimized = false
-            tween(canvasGroup, {Size = UDim2.new(0, w, 0, h)}, 0.3)
-            if shadowFrame and shadowFrame.Parent then
-                shadowFrame.Size = UDim2.new(0, w, 0, h)
+            if introDone then
+                tween(canvasGroup, {Size = UDim2.new(0, w, 0, h)}, 0.3)
+                if shadowFrame and shadowFrame.Parent then
+                    shadowFrame.Size = UDim2.new(0, w, 0, h)
+                end
+            else
+                -- still loading: finishLoading expands to this instead
+                introTargetSize = UDim2.new(0, w, 0, h)
             end
         end
 
@@ -9090,7 +9355,7 @@ if tabObj.Background then
             end
         end)
     else
-        -- the starred config of this folder, applied by itself. explicit
+        -- the Auto config of this folder, applied by itself. explicit
         -- options.Config wins over it, and a folder with no star stays put
         task.spawn(function()
             task.wait(0.6)
