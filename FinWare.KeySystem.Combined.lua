@@ -11,8 +11,6 @@ local BACKUP_WORKER_URL = "https://payload.finware-1be.workers.dev"
 local WORKER_URL = PRIMARY_WORKER_URL
 local VALIDATE_URL = "https://api.aegisloader.com/api/validate/" .. KEY_SYSTEM_ID
 local GATE_URL = "https://api.aegisloader.com/gate/" .. KEY_SYSTEM_ID
-
--- FILL: replace with the FinWare Loader Aegis URL after uploading it
 local LINKED_LOADERS = {
     "https://api.aegisloader.com/loader/GAOJcviXRq",
 }
@@ -303,6 +301,7 @@ local function runLinkedLoaders()
     return true
 end
 
+
 -- The delivery session cannot start without a load token, so a transient gate
 -- failure here has to be retried before the loader mints, otherwise a client
 -- that can reach Aegis gets told "run the key system first".
@@ -475,6 +474,7 @@ local ICONS = {
     aegis = "rbxassetid://85979028435693",
     book = "rbxassetid://125383279695672",
     globe = "rbxassetid://114238209622913",
+    clipboard = "rbxassetid://89601995828423",
 }
 
 -- ImageLabels cannot render https CDN URLs (blank hero on the game dialog):
@@ -482,11 +482,13 @@ local ICONS = {
 -- the table entries for local custom assets before any card/dialog reads
 -- them. Entries that cannot resolve drop to nil so the designed fallbacks
 -- (tile -> logo, hero -> tile/banner) apply instead of a blank frame.
+genv.FINWARE_ART_PENDING = genv.FINWARE_ART_PENDING or {}
 local function resolveHttpArt(tbl, suffix)
-    -- parallel downloads with a hard deadline: a hanging HttpGet must
-    -- never freeze gate startup. unresolved entries stay nil and the
-    -- logo/banner fallbacks apply. cached PNGs skip the download, and
-    -- the PNG magic check keeps an HTML error page out of the art slot
+    -- fully async: spawns downloads and returns at once so gate startup
+    -- never waits on the network. unresolved entries stay nil (logo
+    -- fallback); card tiles registered in FINWARE_ART_PENDING get their
+    -- image patched in when the download lands. cached PNGs skip the
+    -- download, and the PNG magic check keeps an HTML error page out
     local pending = {}
     for name, url in pairs(tbl) do
         if type(url) == "string" and url:sub(1, 4) == "http" then
@@ -518,24 +520,17 @@ local function resolveHttpArt(tbl, suffix)
                         local asset = getcustomasset(path)
                         if type(asset) == "string" and asset ~= "" then
                             tbl[entryName] = asset
+                            for _, e in ipairs(genv.FINWARE_ART_PENDING) do
+                                if e.Name == entryName and e.Label.Parent then
+                                    e.Label.Image = asset
+                                end
+                            end
                         end
                     end
                 end)
                 state.done = true
             end)
         end
-    end
-    local deadline = os.clock() + 3
-    while os.clock() < deadline do
-        local allDone = true
-        for _, state in ipairs(pending) do
-            if not state.done then
-                allDone = false
-                break
-            end
-        end
-        if allDone then break end
-        task.wait(0.05)
     end
 end
 resolveHttpArt(GAME_IMAGES, "Tile")
@@ -647,18 +642,16 @@ local overlay = mk("Frame", {
 
 local CARD_W, CARD_H = 560, 360
 local PAD = 20
-local INTRO_SIZE = 76
-local INTRO_HOLD = 0.25
-local INTRO_TIME = 0.45
 
+-- starts full-size and hidden: the intro is a fade + slide only
 local card = mk("CanvasGroup", {
     Parent = overlay,
-    Size = UDim2.new(0, 76, 0, 76),
-    Position = UDim2.new(0.5, 0, 0.5, 10),
+    Size = UDim2.new(0, CARD_W, 0, CARD_H),
+    Position = UDim2.new(0.5, 0, 0.5, 26),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = Color3.fromRGB(24, 40, 72),
     BorderSizePixel = 0,
-    GroupTransparency = 0,
+    GroupTransparency = 1,
     ClipsDescendants = true,
 })
 mk("UICorner", { Parent = card, CornerRadius = UDim.new(0, 16) })
@@ -666,7 +659,7 @@ local cardStroke = mk("UIStroke", {
     Parent = card,
     Thickness = 1,
     Color = Color3.fromRGB(93, 124, 168),
-    Transparency = 0.45,
+    Transparency = 1,
 })
 
 -- logo-toned wash: tile blue at the top melting to deep navy at the bottom
@@ -761,28 +754,6 @@ mk("UIStroke", {
     Color = Theme.Border,
     Transparency = 0.7,
 })
-
-local introBox = mk("Frame", {
-    Parent = card,
-    Size = UDim2.new(0, 76, 0, 76),
-    Position = UDim2.new(0.5, 0, 0.5, 0),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = Theme.Background,
-    BorderSizePixel = 0,
-    ZIndex = 70,
-})
-mk("UICorner", { Parent = introBox, CornerRadius = UDim.new(0, 16) })
-local introLogo = mk("ImageLabel", {
-    Parent = introBox,
-    Size = UDim2.new(1, 0, 1, 0),
-    Position = UDim2.new(0.5, 0, 0.5, 0),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundTransparency = 1,
-    Image = LOGO_ID,
-    ImageTransparency = 1,
-    ZIndex = 71,
-})
-mk("UICorner", { Parent = introLogo, CornerRadius = UDim.new(0, 16) })
 
 -- terminal chrome: traffic dots + session title over a hairline
 local titleBar = mk("Frame", {
@@ -1307,7 +1278,11 @@ local function openGameDialog(entry)
             if tostring(box.Text or ""):gsub("%s", "") ~= "" then
                 task.defer(submitGate)
             else
-                box:CaptureFocus()
+                if manual.requestFocus then
+                    manual.requestFocus()
+                else
+                    box:CaptureFocus()
+                end
             end
         else
             -- no teleport: destinations refuse third-party teleports
@@ -1345,6 +1320,9 @@ for i, entry in ipairs(placeIds) do
         ScaleType = Enum.ScaleType.Crop,
     })
     mk("UICorner", { Parent = thumb, CornerRadius = UDim.new(0, 10) })
+    if not GAME_IMAGES[entry.Name] then
+        table.insert(genv.FINWARE_ART_PENDING, { Label = thumb, Name = entry.Name })
+    end
     local gameColor = GAME_COLORS[entry.Name] or Theme.Accent
     local gameColorHover = gameColor:Lerp(Color3.new(1, 1, 1), 0.25)
     local cardHoverTint = cardBlueHover:Lerp(gameColor, 0.3)
@@ -1853,14 +1831,22 @@ end
 local gateTabs = {}
 local currentTabName = ""
 local pageAnimToken = 0
-local tabPill
+local tabPill, manual
 setTab = function(name)
     if gameDialogOpen or os.clock() - lastDialogClose < 0.25 then return end
     if name == currentTabName then return end
     currentTabName = name
-    -- hidden focus: typing must not land in the off-screen Gate box
-    if name ~= "Gate" and box and box:IsFocused() then
-        pcall(function() box:ReleaseFocus(false) end)
+    -- hidden focus: typing must not land in the off-screen Gate box.
+    -- the box only activates on click; leaving Gate deactivates it
+    -- outright (focus flag + held key cleared, native focus released)
+    if name ~= "Gate" then
+        if manual then
+            manual.focus = false
+            manual.heldKc = nil
+        end
+        if box and box:IsFocused() then
+            pcall(function() box:ReleaseFocus(false) end)
+        end
     end
     pageAnimToken += 1
     local token = pageAnimToken
@@ -2105,6 +2091,10 @@ box = mk("TextBox", {
     Active = true,
     ZIndex = 2,
     ClearTextOnFocus = false,
+    -- platform split is resolved when manual.isMobile is known below:
+    -- desktop flips this off for the manual engine; mobile leaves the
+    -- textbox plain native (OS keyboard + long-press paste are native)
+    TextEditable = true,
 })
 -- NOTE: no CaptureFocus-on-tap here or on the box. debug logs proved
 -- native tap focus works (boxClick + FOCUSED on every click), and
@@ -2113,6 +2103,13 @@ box = mk("TextBox", {
 -- handle its own taps untouched
 box.Focused:Connect(function()
     tween(boxStroke, { Color = Theme.Accent, Transparency = 0.15 }, 0.2)
+end)
+-- 23-char cap + no spaces, on the display box itself: covers clients
+-- whose native editing bypasses the proxy/manual paths entirely
+box:GetPropertyChangedSignal("Text"):Connect(function()
+    local t = box.Text:gsub("%s", "")
+    if #t > 23 then t = string.sub(t, 1, 23) end
+    if t ~= box.Text then box.Text = t end
 end)
 box.FocusLost:Connect(function()
     tween(boxStroke, { Color = Theme.Border, Transparency = 0.5 }, 0.2)
@@ -2135,136 +2132,398 @@ end)
 -- gameProcessedEvent is true for exactly the presses recall needs.
 -- boxFocused already gates this to when the box owns the keyboard
 local historyStash = ""
--- manual edit fallback: some clients deliver key events to UIS and
--- fire Focused, yet the TextBox engine never edits (proven by debug
--- logs: KEY events, zero TEXT changes). detect that on the second
--- character key (first char left to native; if text unchanged, native
--- editing is dead on this client) and edit caret/text manually from
--- then on. healthy clients change text on char #1 and never trigger it
-local manual = {}
-local digitKeys = {
+-- manual edit engine. some executors (Madium and friends) deliver keys
+-- to UIS and fire Focused, yet the native TextBox never edits (proven
+-- by debug logs: KEY events, zero TEXT changes). the display box is
+-- TextEditable=false everywhere; desktop edits through this engine,
+-- mobile edits through a hidden proxy textbox that summons the OS
+-- keyboard and mirrors into the same state. healthy desktop clients
+-- are detected on the first character key and keep native behavior
+-- only if they ignored TextEditable (text changes on its own)
+local manual = { caret = 1, blink = true, uis = game:GetService("UserInputService"), ts = game:GetService("TextService") }
+manual.isMobile = manual.uis.TouchEnabled and not manual.uis.KeyboardEnabled
+box.TextEditable = not manual.isMobile
+manual.chars = {
     Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
     Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
-    Minus = "-", Period = ".", Apostrophe = "'", Space = " ",
+    Minus = "-", Equals = "=", LeftBracket = "[", RightBracket = "]",
+    BackSlash = "\\", Semicolon = ";", Quote = "'", Comma = ",",
+    Period = ".", Slash = "/",
 }
-local function applyManualEdit(ch, isBack)
-    -- CursorPosition only: SelectionStart/SelectionEnd are not valid
-    -- members on every client (proven by runtime error). selection
-    -- replacement is unsupported in manual mode, caret insert only
+manual.clampCaret = function(t)
+    if manual.caret < 1 then manual.caret = 1 end
+    if manual.caret > #t + 1 then manual.caret = #t + 1 end
+end
+manual.sync = function()
+    manual.clampCaret(box.Text)
+    box.CursorPosition = manual.caret
+end
+manual.prefixW = function(txt)
+    local ok, w = pcall(function()
+        return manual.ts:GetTextSize(txt, 13, Enum.Font.Code, Vector2.new(100000, 100)).X
+    end)
+    if ok and type(w) == "number" then return w end
+    return #txt * 7.8
+end
+manual.range = function()
+    if not manual.anchor then return nil end
+    return math.min(manual.anchor, manual.caret), math.max(manual.anchor, manual.caret)
+end
+manual.render = function()
     local t = box.Text
-    -- a dead-editing client often pins the caret at 0; that read is
-    -- useless, fall back to appending at the end of the text
-    local s = box.CursorPosition or (#t + 1)
-    if s < 1 then s = #t + 1 end
-    if s > #t + 1 then s = #t + 1 end
+    local lo, hi = manual.range()
+    if lo and hi and hi > lo then
+        local x1 = math.min(282, 40 + manual.prefixW(string.sub(t, 1, lo - 1)))
+        local x2 = math.min(282, 40 + manual.prefixW(string.sub(t, 1, hi - 1)))
+        manual.selFrame.Position = UDim2.new(0, x1, 0, 8)
+        manual.selFrame.Size = UDim2.new(0, math.max(2, x2 - x1), 0, 32)
+        manual.selFrame.Visible = true
+    else
+        manual.selFrame.Visible = false
+    end
+    manual.clampCaret(t)
+    manual.caretFrame.Position = UDim2.new(0, 40 + manual.prefixW(string.sub(t, 1, manual.caret - 1)) - 1, 0, 14)
+    manual.caretFrame.Visible = (manual.focus or boxFocused) and manual.blink
+end
+manual.selFrame = mk("Frame", {
+    Parent = boxShell,
+    Position = UDim2.new(0, 40, 0, 8),
+    Size = UDim2.new(0, 2, 0, 32),
+    BackgroundColor3 = Theme.Accent,
+    BackgroundTransparency = 0.75,
+    BorderSizePixel = 0,
+    ZIndex = 1,
+    Visible = false,
+})
+manual.requestFocus = function()
+    manual.focus = true
+    box:CaptureFocus()
+end
+manual.caretFrame = mk("Frame", {
+    Parent = boxShell,
+    Position = UDim2.new(0, 40, 0, 14),
+    Size = UDim2.new(0, 2, 0, 20),
+    BackgroundColor3 = Theme.Text,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+    Visible = false,
+})
+task.spawn(function()
+    while boxShell.Parent do
+        manual.blink = not manual.blink
+        manual.render()
+        task.wait(0.55)
+    end
+end)
+manual.deleteRange = function()
+    local lo, hi = manual.range()
+    if not lo then return false end
+    local t = box.Text
+    box.Text = string.sub(t, 1, lo - 1) .. string.sub(t, hi)
+    manual.caret = lo
+    manual.anchor = nil
+    return true
+end
+manual.edit = function(ch, isBack, isDel)
+    if manual.anchor then
+        manual.deleteRange()
+        if isBack or isDel then
+            manual.sync()
+            manual.render()
+            return
+        end
+    end
+    local t = box.Text
+    manual.clampCaret(t)
+    local s = manual.caret
     if isBack then
         if s > 1 then
             box.Text = string.sub(t, 1, s - 2) .. string.sub(t, s)
-            box.CursorPosition = s - 1
+            manual.caret = s - 1
+        end
+    elseif isDel then
+        if s <= #t then
+            box.Text = string.sub(t, 1, s - 1) .. string.sub(t, s + 1)
         end
     else
+        if #t >= 23 then return end
         box.Text = string.sub(t, 1, s - 1) .. ch .. string.sub(t, s)
-        box.CursorPosition = s + 1
+        manual.caret = s + 1
     end
+    box.CursorPosition = manual.caret
+    manual.render()
 end
-local function applyManualPaste()
+manual.paste = function()
     local getter = getclipboard or readclipboard
+    if type(getter) ~= "function" and genv then
+        getter = genv.getclipboard or genv.readclipboard
+    end
+    if type(getter) ~= "function" and getgenv then
+        local okG, g = pcall(getgenv)
+        if okG and type(g) == "table" then getter = g.getclipboard or g.readclipboard end
+    end
     if type(getter) ~= "function" then return false end
     local ok, clip = pcall(getter)
     if not ok or type(clip) ~= "string" then return false end
     clip = clip:gsub("%s", "")
-    if #clip > 128 then clip = string.sub(clip, 1, 128) end
-    if clip == "" then return true end
-    local t = box.Text
-    local s = box.CursorPosition or (#t + 1)
-    if s < 1 then s = 1 end
-    if s > #t + 1 then s = #t + 1 end
-    box.Text = string.sub(t, 1, s - 1) .. clip .. string.sub(t, s)
-    box.CursorPosition = s + #clip
+    if #clip > 23 then clip = string.sub(clip, 1, 23) end
+    if manual.anchor then manual.edit(nil, true, false) end
+    for i = 1, #clip do manual.edit(string.sub(clip, i, i), false, false) end
     return true
 end
-local lastKeyName, lastKeyTime = "", 0
-local historyConn = game:GetService("UserInputService").InputBegan:Connect(function(input)
-    if not boxFocused then return end
+manual.pasteAll = function()
+    local getter = getclipboard or readclipboard
+    if type(getter) ~= "function" and genv then getter = genv.getclipboard or genv.readclipboard end
+    if type(getter) ~= "function" and getgenv then
+        local okG, g = pcall(getgenv)
+        if okG and type(g) == "table" then getter = g.getclipboard or g.readclipboard end
+    end
+    local clip = nil
+    if type(getter) == "function" then
+        local ok, res = pcall(getter)
+        if ok and type(res) == "string" then clip = res end
+    end
+    if not clip then
+        sayStatus(manual.isMobile and "Paste unavailable, type it or use copy-paste in the keyboard" or "Paste unavailable here, type the key", nil)
+        return
+    end
+    clip = clip:gsub("%s", "")
+    if #clip > 23 then clip = string.sub(clip, 1, 23) end
+    if clip == "" then
+        sayStatus("Nothing to paste, clipboard is empty", nil)
+        return
+    end
+    box.Text = clip
+    manual.caret = #clip + 1
+    manual.anchor = nil
+    box.CursorPosition = manual.caret
+    manual.render()
+    sayStatus("Pasted.", "Accent")
+    if manual.isMobile then manual.requestFocus() end
+end
+manual.pasteAttempt = function()
+    if not manual.paste() then sayStatus("Paste unavailable here, type the key", nil) end
+end
+manual.copy = function(cut)
+    local t = box.Text
+    local lo, hi = manual.range()
+    local clip = lo and string.sub(t, lo, hi - 1) or t
+    if type(setclipboard) == "function" then pcall(setclipboard, clip) end
+    if cut then
+        if lo then manual.deleteRange() else box.Text = "" manual.caret = 1 end
+        manual.sync()
+        manual.render()
+    end
+end
+manual.arm = function()
+    manual.mode = true
+    local cp = box.CursorPosition
+    manual.caret = (cp and cp > 0) and cp or (#box.Text + 1)
+    manual.clampCaret(box.Text)
+    box.CursorPosition = manual.caret
+    manual.render()
+end
+manual.placeCaret = function(input, keepAnchor)
+    local relX = input.Position.X - box.AbsolutePosition.X
+    local t = box.Text
+    local best = 1
+    for i = 1, #t + 1 do if manual.prefixW(string.sub(t, 1, i - 1)) <= relX then best = i end end
+    manual.caret = best
+    if not keepAnchor then manual.anchor = nil end
+    box.CursorPosition = best
+    manual.render()
+end
+box.Focused:Connect(function()
+    manual.focus = true
+    manual.render()
+end)
+box.FocusLost:Connect(function()
+    manual.focus = false
+    manual.heldKc = nil
+    manual.render()
+end)
+box.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        manual.focus = true
+        if not manual.isMobile then
+            manual.placeCaret(input)
+            manual.dragC = manual.caret
+            manual.dragX = input.Position.X
+        end
+    end
+end)
+manual.dragConn = manual.uis.InputChanged:Connect(function(input)
+    if manual.isMobile or not manual.dragC then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+    if not manual.uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then manual.dragC = nil return end
+    if not manual.anchor and math.abs(input.Position.X - manual.dragX) > 4 then manual.anchor = manual.dragC end
+    if manual.anchor then manual.placeCaret(input, true) end
+end)
+boxShell.InputBegan:Connect(function(input)
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    manual.focus = true
+    local p, bp, bs = input.Position, box.AbsolutePosition, box.AbsoluteSize
+    if p.X >= bp.X and p.X <= bp.X + bs.X and p.Y >= bp.Y and p.Y <= bp.Y + bs.Y then
+        if not manual.isMobile then manual.placeCaret(input) end
+    else
+        manual.requestFocus()
+    end
+end)
+manual.lastKey, manual.lastTime = "", 0
+local historyConn = manual.uis.InputBegan:Connect(function(input)
+    if not (boxFocused or manual.focus) then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         manual.pendingBack = nil
+        manual.heldKc = nil
     end
-    -- some clients deliver each key twice to UIS handlers; a repeat
-    -- of the same key inside 50ms is the echo, not a second press
-    local kcName = input.KeyCode.Name
+    local kc = input.KeyCode.Name
     local now = os.clock()
-    if kcName == lastKeyName and now - lastKeyTime < 0.05 then return end
-    lastKeyName, lastKeyTime = kcName, now
-    if kcName == "LeftControl" or kcName == "RightControl" then
-        manual.ctrl = true
-    end
+    if kc == manual.lastKey and now - manual.lastTime < 0.012 then return end
+    manual.lastKey, manual.lastTime = kc, now
+    if kc == "LeftControl" or kc == "RightControl" then manual.ctrl = true end
     if input.KeyCode == Enum.KeyCode.Up then
         if #keyHistory > 0 then
             if historyIdx == 0 then historyStash = box.Text end
             historyIdx = math.min(historyIdx + 1, #keyHistory)
             box.Text = keyHistory[historyIdx]
+            manual.caret = #box.Text + 1
+            manual.anchor = nil
+            box.CursorPosition = manual.caret
+            manual.render()
         end
     elseif input.KeyCode == Enum.KeyCode.Down then
         if historyIdx > 0 then
             historyIdx -= 1
             box.Text = historyIdx > 0 and keyHistory[historyIdx] or historyStash
+            manual.caret = #box.Text + 1
+            manual.anchor = nil
+            box.CursorPosition = manual.caret
+            manual.render()
         end
     else
-        local kc = input.KeyCode.Name
-        local ch = #kc == 1 and kc or digitKeys[kc]
         local isBack = kc == "Backspace"
-        if ch or isBack then
-            if manual.mode then
-                if kc == "V" and manual.ctrl and applyManualPaste() then
+        local isDel = kc == "Delete"
+        local ch = #kc == 1 and kc or manual.chars[kc]
+        if ch and #kc == 1 and kc:match("^%a$") then
+            local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
+            ch = shiftHeld and string.upper(ch) or string.lower(ch)
+        end
+        local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
+        if not manual.mode and not manual.isMobile and manual.ctrl and (kc == "A" or kc == "C" or kc == "X" or kc == "V") then manual.arm() end
+        if manual.mode then
+            if kc == "Return" then
+                submitGate()
+            elseif kc == "Escape" then
+                pcall(function() box:ReleaseFocus(false) end)
+            elseif manual.ctrl and kc == "V" then
+                manual.pasteAttempt()
+            elseif manual.ctrl and kc == "C" then
+                manual.copy(false)
+            elseif manual.ctrl and kc == "X" then
+                manual.copy(true)
+            elseif manual.ctrl and kc == "A" then
+                manual.anchor = 1
+                manual.caret = #box.Text + 1
+                manual.sync()
+                manual.render()
+            elseif kc == "Left" then
+                if shiftHeld then
+                    if not manual.anchor then manual.anchor = manual.caret end
+                    manual.caret -= 1
+                elseif manual.anchor then
+                    manual.caret = math.min(manual.anchor, manual.caret)
+                    manual.anchor = nil
                 else
-                    applyManualEdit(ch, isBack)
+                    manual.caret -= 1
                 end
+                manual.sync()
+                manual.render()
+            elseif kc == "Right" then
+                if shiftHeld then
+                    if not manual.anchor then manual.anchor = manual.caret end
+                    manual.caret += 1
+                elseif manual.anchor then
+                    manual.caret = math.max(manual.anchor, manual.caret)
+                    manual.anchor = nil
+                else
+                    manual.caret += 1
+                end
+                manual.sync()
+                manual.render()
+            elseif kc == "Home" then
+                if shiftHeld and not manual.anchor then manual.anchor = manual.caret end
+                manual.caret = 1
+                if not shiftHeld then manual.anchor = nil end
+                manual.sync()
+                manual.render()
+            elseif kc == "End" then
+                if shiftHeld and not manual.anchor then manual.anchor = manual.caret end
+                manual.caret = #box.Text + 1
+                if not shiftHeld then manual.anchor = nil end
+                manual.sync()
+                manual.render()
+            elseif ch or isBack or isDel then
+                manual.edit(ch, isBack, isDel)
+                manual.heldKc = kc
+                manual.nextRepeat = os.clock() + 0.45
+            end
+        elseif not manual.isMobile then
+            if ch then
+                local before = box.Text
+                local pendingCh = ch
+                task.defer(function()
+                    if manual.mode or not (boxFocused or manual.focus) then return end
+                    if box.Text == before then
+                        manual.arm()
+                        manual.edit(pendingCh, false, false)
+                    end
+                end)
             elseif isBack then
-                -- native editing dead looks like: backspace, same text,
-                -- twice. arm on the first repeat, no caret requirement,
-                -- so it engages even when the client keeps the caret at 0
                 if manual.pendingBack ~= nil then
                     if box.Text == manual.pendingBack and #box.Text > 0 then
-                        manual.mode = true
-                        applyManualEdit(nil, true)
+                        manual.arm()
+                        manual.edit(nil, true, false)
                     end
                     manual.pendingBack = nil
                 else
                     manual.pendingBack = box.Text
                 end
-            elseif ch then
-                if manual.pendingText ~= nil then
-                    if box.Text == manual.pendingText then
-                        manual.mode = true
-                        if manual.pendingChar then applyManualEdit(manual.pendingChar, false) end
-                        applyManualEdit(ch, isBack)
-                    end
-                    manual.pendingText = nil
-                    manual.pendingChar = nil
-                else
-                    manual.pendingText = box.Text
-                    manual.pendingChar = ch
-                end
             end
         end
     end
 end)
-manual.ctrlConn = game:GetService("UserInputService").InputEnded:Connect(function(input)
+manual.ctrlConn = manual.uis.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then manual.dragC = nil end
     local n = input.KeyCode.Name
-    if n == "LeftControl" or n == "RightControl" then
-        manual.ctrl = false
+    if n == "LeftControl" or n == "RightControl" then manual.ctrl = false end
+    if n == manual.heldKc then manual.heldKc = nil end
+end)
+task.spawn(function()
+    while gui.Parent do
+        local kc = manual.heldKc
+        if kc and manual.mode and (boxFocused or manual.focus) and os.clock() >= (manual.nextRepeat or 0) then
+            local isBack = kc == "Backspace"
+            local isDel = kc == "Delete"
+            local ch = #kc == 1 and kc or manual.chars[kc]
+            if ch and #kc == 1 and kc:match("^%a$") then
+                local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
+                ch = shiftHeld and string.upper(ch) or string.lower(ch)
+            end
+            if kc == "V" and manual.ctrl then
+                manual.paste()
+            elseif ch or isBack or isDel then
+                manual.edit(ch, isBack, isDel)
+            end
+            manual.nextRepeat = os.clock() + 0.06
+        end
+        task.wait(0.03)
     end
 end)
 gui.Destroying:Connect(function()
     historyConn:Disconnect()
     if manual.ctrlConn then manual.ctrlConn:Disconnect() end
+    if manual.dragConn then manual.dragConn:Disconnect() end
 end)
--- direct tap-to-focus on the box itself (shell handler covers missed
--- taps around it). the 128-char cap lives in submitGate, not here:
--- rewriting Text inside its own change signal fights the caret on
--- some clients and typing appears dead
-
-
 
 -- submit pill inset inside the key shell, right edge
 local checkBtn = mk("TextButton", {
@@ -2428,6 +2687,50 @@ task.spawn(function()
             task.wait()
         end
     end
+end)
+
+-- paste button: replaces the whole box with the latest clipboard
+-- contents (cleaned to key format). plain text button like [get key]
+manual.pasteBtn = mk("TextButton", {
+    Parent = welcomePage,
+    Position = UDim2.new(0, 192, 0, 270),
+    Size = UDim2.new(0, 88, 0, 28),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Text = "",
+    AutoButtonColor = false,
+})
+local pasteRow = mk("Frame", { Parent = manual.pasteBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 })
+mk("UIListLayout", {
+    Parent = pasteRow,
+    FillDirection = Enum.FillDirection.Horizontal,
+    VerticalAlignment = Enum.VerticalAlignment.Center,
+    HorizontalAlignment = Enum.HorizontalAlignment.Center,
+    Padding = UDim.new(0, 6),
+})
+manual.pasteIcon = makeIcon(pasteRow, "clipboard", 14, Theme.Text, { LayoutOrder = 1 })
+manual.pasteLbl = mk("TextLabel", {
+    Parent = pasteRow,
+    Size = UDim2.new(0, 0, 1, 0),
+    AutomaticSize = Enum.AutomaticSize.X,
+    BackgroundTransparency = 1,
+    Text = "Paste",
+    Font = Enum.Font.GothamMedium,
+    TextSize = 12,
+    TextColor3 = Theme.Text,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    LayoutOrder = 2,
+})
+manual.pasteBtn.MouseEnter:Connect(function()
+    manual.pasteLbl.TextColor3 = Theme.Accent
+    manual.pasteIcon.ImageColor3 = Theme.Accent
+end)
+manual.pasteBtn.MouseLeave:Connect(function()
+    manual.pasteLbl.TextColor3 = Theme.Text
+    manual.pasteIcon.ImageColor3 = Theme.Text
+end)
+manual.pasteBtn.MouseButton1Click:Connect(function()
+    manual.pasteAll()
 end)
 
 -- auto-submit toggle: remembered across executes, off by default. when on,
@@ -2604,6 +2907,46 @@ local function shake(inst)
     end)
 end
 
+-- modal input: the gate owns the keyboard while open, so the character
+-- should not walk under it. broken-editing executors (Madium) deliver
+-- WASD to the game as well as the box, so focus alone does not stop
+-- movement. PlayerModule controls where available, CAS sink otherwise.
+-- runs in a spawned task: WaitForChild can block for seconds where
+-- PlayerModule never appears (the "invisible intro" delay), and gate
+-- startup must never wait on it. movement unlocks in the outro, which
+-- always runs after this spawn has had its chance to block or enable
+local gateControls = nil
+local gateBlockBound = false
+task.spawn(function()
+    pcall(function()
+        local PlayerModule = require(LocalPlayer.PlayerScripts:WaitForChild("PlayerModule", 2))
+        gateControls = PlayerModule:GetControls()
+        gateControls:Disable()
+    end)
+    if gateControls then return end
+    local ok = pcall(function()
+        game:GetService("ContextActionService"):BindActionAtPriority("FinWareGateBlock", function()
+            return Enum.ContextActionResult.Sink
+        end, false, 2147483647,
+            Enum.PlayerActions.CharacterForward, Enum.PlayerActions.CharacterBackward,
+            Enum.PlayerActions.CharacterLeft, Enum.PlayerActions.CharacterRight,
+            Enum.PlayerActions.CharacterJump)
+    end)
+    gateBlockBound = ok == true
+end)
+local function restoreMovement()
+    if gateControls then
+        pcall(function() gateControls:Enable() end)
+        gateControls = nil
+    end
+    if gateBlockBound then
+        pcall(function()
+            game:GetService("ContextActionService"):UnbindAction("FinWareGateBlock")
+        end)
+        gateBlockBound = false
+    end
+end
+
 local animToken = 0
 
 local function playIntro()
@@ -2615,7 +2958,6 @@ local function playIntro()
     cardStroke.Transparency = 1
     body.Visible = true
     body.GroupTransparency = 0
-    introBox.Visible = false
     tween(card, { GroupTransparency = 0 }, 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     tween(card, { Position = UDim2.new(0.5, 0, 0.5, 10) }, 0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     tween(cardStroke, { Transparency = 0.45 }, 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -2624,6 +2966,7 @@ end
 local function playOutro()
     animToken += 1
     local token = animToken
+    restoreMovement()
     -- pop out: fade while sliding down, then destroy
     tween(card, { GroupTransparency = 1 }, 0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     tween(card, { Position = UDim2.new(0.5, 0, 0.5, 26) }, 0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -2670,7 +3013,7 @@ end)
 submitGate = function()
     if submitting then return end
     local key = tostring(box.Text or ""):gsub("%s", "")
-    if #key > 128 then key = string.sub(key, 1, 128) end
+    if #key > 23 then key = string.sub(key, 1, 23) end
     if key == "" then
         sayGate("Invalid Key.", "Bad")
         shake(card)
@@ -2696,7 +3039,8 @@ end
 
 checkBtn.MouseButton1Click:Connect(submitGate)
 box.FocusLost:Connect(function(enter)
-    if enter then submitGate() end
+    local hasText = tostring(box.Text or ""):gsub("%s", "") ~= ""
+    if enter and hasText then submitGate() end
 end)
 
 getBtn.MouseButton1Click:Connect(function()
