@@ -2731,6 +2731,11 @@ local manual = { caret = 1, blink = true, uis = game:GetService("UserInputServic
 -- no keyboard present = mobile, regardless of what TouchEnabled says
 -- (thin mobile executors often report TouchEnabled = false)
 manual.isMobile = not manual.uis.KeyboardEnabled
+manual.touch = manual.uis.TouchEnabled
+-- input mode: native textbox by default (real caret, real keyboard,
+-- real long-press). custom mode swaps in the manual engine and, on
+-- touch devices, the proxy that owns the OS keyboard
+manual.native = true
 manual.chars = {
     Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
     Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
@@ -2785,14 +2790,14 @@ manual.selFrame = mk("Frame", {
 })
 manual.requestFocus = function()
     manual.focus = true
-    if manual.isMobile and manual.proxy then
-        -- mobile: the proxy owns the OS keyboard; the display box is a
-        -- render surface. sync text in only when it exists, so an empty
-        -- proxy can never clobber a typed or autofilled key
+    if not manual.native and manual.proxy then
+        -- custom mode on touch: the proxy owns the OS keyboard; the
+        -- display box is a render surface. sync text only when it
+        -- exists, so an empty proxy never clobbers a real key
         if box.Text ~= "" and manual.proxy.Text ~= box.Text then
             manual.proxy.Text = box.Text
         end
-        manual.proxy:CaptureFocus()
+        pcall(function() manual.proxy:CaptureFocus() end)
     else
         pcall(function() box:CaptureFocus() end)
     end
@@ -2897,7 +2902,7 @@ manual.pasteAll = function()
     box.CursorPosition = manual.caret
     manual.render()
     sayStatus("Pasted.", "Accent")
-    if manual.isMobile then manual.requestFocus() end
+    if not manual.native then manual.requestFocus() end
 end
 manual.pasteAttempt = function()
     if not manual.paste() then sayStatus("Paste unavailable here, type the key", nil) end
@@ -2940,14 +2945,14 @@ box.FocusLost:Connect(function()
     manual.heldKc = nil
     manual.render()
 end)
-if manual.isMobile then
-    -- invisible proxy that owns the OS keyboard. this executor raises
-    -- the keyboard for a focused proxy but never for the display box,
-    -- so all mobile taps route here
+if manual.touch then
+    -- invisible proxy that owns the OS keyboard in custom mode. it
+    -- covers the input area so the tap focuses it natively (scripted
+    -- CaptureFocus does not raise the keyboard on every executor)
     manual.proxy = mk("TextBox", {
         Parent = boxShell,
         Position = UDim2.new(0, 0, 0, 0),
-        Size = UDim2.new(0, 4, 0, 4),
+        Size = UDim2.new(1, -104, 1, 0),
         BackgroundTransparency = 1,
         TextTransparency = 1,
         PlaceholderColor3 = Color3.fromRGB(0, 0, 0),
@@ -2955,7 +2960,9 @@ if manual.isMobile then
         Text = "",
         Font = Enum.Font.Code,
         TextSize = 13,
-        Active = true,
+        Active = false,
+        Visible = false,
+        ZIndex = 1,
     })
     manual.proxy.FocusLost:Connect(function(enter)
         manual.focus = false
@@ -2996,7 +3003,9 @@ end
 box.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         manual.focus = true
-        if manual.isMobile then
+        if manual.native then
+            -- native mode: the TextBox owns tap, caret and keyboard
+        elseif manual.touch then
             manual.requestFocus()
         else
             manual.placeCaret(input)
@@ -3385,6 +3394,54 @@ end)
 manual.pasteBtn.MouseButton1Click:Connect(function()
     manual.pasteAll()
 end)
+-- input mode switch: native textbox (default) or the custom engine.
+-- lets a user dodge executor textbox bugs without us guessing which
+-- client is broken. custom mode arms the engine and, on touch, the
+-- proxy that owns the OS keyboard
+manual.modeBtn = mk("TextButton", {
+    Parent = welcomePage,
+    Position = UDim2.new(0, 148, 0, 270),
+    Size = UDim2.new(0, 80, 0, 28),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Text = "",
+    AutoButtonColor = false,
+})
+manual.modeLbl = mk("TextLabel", {
+    Parent = manual.modeBtn,
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "Native",
+    Font = Enum.Font.GothamMedium,
+    TextSize = 12,
+    TextColor3 = Theme.Text,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    TextYAlignment = Enum.TextYAlignment.Center,
+})
+manual.modeBtn.MouseEnter:Connect(function() manual.modeLbl.TextColor3 = Theme.Accent end)
+manual.modeBtn.MouseLeave:Connect(function() manual.modeLbl.TextColor3 = Theme.Text end)
+manual.applyMode = function()
+    box.TextEditable = manual.native
+    if manual.proxy then
+        manual.proxy.Visible = not manual.native
+        manual.proxy.Active = not manual.native
+        if manual.native then pcall(function() manual.proxy:ReleaseFocus(false) end) end
+    end
+    -- custom + touch: proxy receives the taps, display is render-only
+    box.Active = manual.native or not manual.touch
+    manual.modeLbl.Text = manual.native and "Native" or "Custom"
+    if not manual.native then
+        manual.arm()
+    else
+        manual.mode = false
+    end
+end
+manual.modeBtn.MouseButton1Click:Connect(function()
+    manual.native = not manual.native
+    manual.applyMode()
+    sayStatus(manual.native and "Input: native textbox" or "Input: custom textbox", "Accent")
+end)
+manual.applyMode()
 
 -- auto-submit toggle: remembered across executes, off by default. when on,
 -- the saved key submits the moment the gate builds, intro be damned
