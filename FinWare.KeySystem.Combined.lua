@@ -2962,7 +2962,9 @@ if manual.isMobile then
         BackgroundTransparency = 1,
         TextTransparency = 1,
         PlaceholderColor3 = Color3.fromRGB(0, 0, 0),
-        PlaceholderText = "",
+        -- one invisible char so the proxy is never "empty": some
+        -- clients only offer press-and-hold paste on non-empty fields
+        PlaceholderText = " ",
         Text = "",
         Font = Enum.Font.Code,
         TextSize = 13,
@@ -2976,6 +2978,9 @@ if manual.isMobile then
     manual.proxy.Focused:Connect(function()
         manual.focus = true
         manual.render()
+        if manual.proxy.Text == "" then
+            manual.proxy.Text = " "
+        end
     end)
     manual.proxy.FocusLost:Connect(function(enter)
         manual.focus = false
@@ -2985,6 +2990,7 @@ if manual.isMobile then
         if enter and hasText then submitGate() end
     end)
     manual.proxy:GetPropertyChangedSignal("Text"):Connect(function()
+        if manual.proxy.Text == " " then return end
         local pt = manual.proxy.Text:gsub("%s", "")
         if #pt > 23 then pt = string.sub(pt, 1, 23) end
         if pt ~= manual.proxy.Text then manual.proxy.Text = pt end
