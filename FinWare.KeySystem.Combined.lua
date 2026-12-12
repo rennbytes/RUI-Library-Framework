@@ -2786,7 +2786,7 @@ manual.selFrame = mk("Frame", {
 })
 manual.requestFocus = function()
     manual.focus = true
-    box:CaptureFocus()
+    pcall(function() box:CaptureFocus() end)
 end
 manual.caretFrame = mk("Frame", {
     Parent = boxShell,
@@ -2934,7 +2934,14 @@ end)
 box.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         manual.focus = true
-        if not manual.isMobile then
+        if manual.isMobile then
+            -- native mobile field: tap must focus the TextBox itself so
+            -- the OS keyboard appears. desktop stays untouched (its
+            -- native caret placement is already correct)
+            task.defer(function()
+                pcall(function() box:CaptureFocus() end)
+            end)
+        else
             manual.placeCaret(input)
             manual.dragC = manual.caret
             manual.dragX = input.Position.X
