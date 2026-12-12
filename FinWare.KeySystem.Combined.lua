@@ -2823,7 +2823,7 @@ manual.deleteRange = function()
     local lo, hi = manual.range()
     if not lo then return false end
     local t = box.Text
-    box.Text = string.sub(t, 1, lo - 1) .. string.sub(t, hi)
+    box.Text = string.sub(t, 1, lo - 1) .. string.sub(t, hi + 1)
     manual.caret = lo
     manual.anchor = nil
     return true
@@ -3401,8 +3401,8 @@ end)
 -- proxy that owns the OS keyboard
 manual.modeBtn = mk("TextButton", {
     Parent = welcomePage,
-    Position = UDim2.new(0, 148, 0, 270),
-    Size = UDim2.new(0, 80, 0, 28),
+    Position = UDim2.new(0, 140, 0, 270),
+    Size = UDim2.new(0, 128, 0, 28),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     Text = "",
@@ -3412,7 +3412,7 @@ manual.modeLbl = mk("TextLabel", {
     Parent = manual.modeBtn,
     Size = UDim2.new(1, 0, 1, 0),
     BackgroundTransparency = 1,
-    Text = "Native",
+    Text = "Switch textbox",
     Font = Enum.Font.GothamMedium,
     TextSize = 12,
     TextColor3 = Theme.Text,
@@ -3430,7 +3430,7 @@ manual.applyMode = function()
     end
     -- custom + touch: proxy receives the taps, display is render-only
     box.Active = manual.native or not manual.touch
-    manual.modeLbl.Text = manual.native and "Native" or "Custom"
+    manual.modeLbl.Text = manual.native and "Switch textbox" or "Custom textbox on"
     if not manual.native then
         manual.arm()
     else
@@ -3440,7 +3440,7 @@ end
 manual.modeBtn.MouseButton1Click:Connect(function()
     manual.native = not manual.native
     manual.applyMode()
-    sayStatus(manual.native and "Input: native textbox" or "Input: custom textbox", "Accent")
+    sayStatus(manual.native and "Switched to native textbox" or "Switched to custom textbox", "Accent")
 end)
 manual.applyMode()
 
