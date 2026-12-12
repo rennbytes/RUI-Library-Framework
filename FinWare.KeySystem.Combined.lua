@@ -2678,10 +2678,10 @@ box = mk("TextBox", {
     Active = true,
     ZIndex = 2,
     ClearTextOnFocus = false,
-    -- platform split is resolved when manual.isMobile is known below:
-    -- desktop flips this off for the manual engine; mobile leaves the
-    -- textbox plain native (OS keyboard + long-press paste are native)
-    TextEditable = true,
+    -- always a passive display surface: the manual engine owns editing.
+    -- on mobile a hidden proxy textbox summons the OS keyboard because
+    -- this executor never raises it for the display box itself
+    TextEditable = false,
 })
 -- NOTE: no CaptureFocus-on-tap here or on the box. debug logs proved
 -- native tap focus works (boxClick + FOCUSED on every click), and
@@ -2731,7 +2731,6 @@ local manual = { caret = 1, blink = true, uis = game:GetService("UserInputServic
 -- no keyboard present = mobile, regardless of what TouchEnabled says
 -- (thin mobile executors often report TouchEnabled = false)
 manual.isMobile = not manual.uis.KeyboardEnabled
-box.TextEditable = not manual.isMobile
 manual.chars = {
     Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
     Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
@@ -2786,7 +2785,17 @@ manual.selFrame = mk("Frame", {
 })
 manual.requestFocus = function()
     manual.focus = true
-    pcall(function() box:CaptureFocus() end)
+    if manual.isMobile and manual.proxy then
+        -- mobile: the proxy owns the OS keyboard; the display box is a
+        -- render surface. sync text in only when it exists, so an empty
+        -- proxy can never clobber a typed or autofilled key
+        if box.Text ~= "" and manual.proxy.Text ~= box.Text then
+            manual.proxy.Text = box.Text
+        end
+        manual.proxy:CaptureFocus()
+    else
+        pcall(function() box:CaptureFocus() end)
+    end
 end
 manual.caretFrame = mk("Frame", {
     Parent = boxShell,
@@ -2931,16 +2940,64 @@ box.FocusLost:Connect(function()
     manual.heldKc = nil
     manual.render()
 end)
+if manual.isMobile then
+    -- invisible proxy that owns the OS keyboard. this executor raises
+    -- the keyboard for a focused proxy but never for the display box,
+    -- so all mobile taps route here
+    manual.proxy = mk("TextBox", {
+        Parent = boxShell,
+        Position = UDim2.new(0, 0, 0, 0),
+        Size = UDim2.new(0, 4, 0, 4),
+        BackgroundTransparency = 1,
+        TextTransparency = 1,
+        PlaceholderColor3 = Color3.fromRGB(0, 0, 0),
+        PlaceholderText = " ",
+        Text = "",
+        Font = Enum.Font.Code,
+        TextSize = 13,
+        Active = true,
+    })
+    manual.proxy.FocusLost:Connect(function(enter)
+        manual.focus = false
+        manual.heldKc = nil
+        manual.render()
+        local hasText = tostring(box.Text or ""):gsub("%s", "") ~= ""
+        if enter and hasText then submitGate() end
+    end)
+    -- mirror keyboard input (typing, paste, autocorrect) into the display
+    -- box. guards: never wipe a non-empty display with an empty proxy,
+    -- and cap length / strip spaces like every other path
+    manual.proxy:GetPropertyChangedSignal("Text"):Connect(function()
+        if manual.proxy.Text == " " then return end
+        local pt = manual.proxy.Text:gsub("%s", "")
+        if #pt > 23 then pt = string.sub(pt, 1, 23) end
+        if pt ~= manual.proxy.Text then manual.proxy.Text = pt end
+        if pt == box.Text then
+            local cp = manual.proxy.CursorPosition
+            if cp and cp > 0 then
+                manual.caret = cp
+                manual.clampCaret(pt)
+            end
+            return
+        end
+        if pt == "" and box.Text ~= "" then
+            manual.proxy.Text = box.Text
+            return
+        end
+        local cp = manual.proxy.CursorPosition
+        manual.caret = (cp and cp > 0) and cp or (#pt + 1)
+        manual.anchor = nil
+        box.Text = pt
+        manual.clampCaret(pt)
+        box.CursorPosition = manual.caret
+        manual.render()
+    end)
+end
 box.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         manual.focus = true
         if manual.isMobile then
-            -- native mobile field: tap must focus the TextBox itself so
-            -- the OS keyboard appears. desktop stays untouched (its
-            -- native caret placement is already correct)
-            task.defer(function()
-                pcall(function() box:CaptureFocus() end)
-            end)
+            manual.requestFocus()
         else
             manual.placeCaret(input)
             manual.dragC = manual.caret
