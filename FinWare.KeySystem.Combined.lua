@@ -2430,6 +2430,7 @@ setTab = function(name)
         if manual then
             manual.focus = false
             manual.heldKc = nil
+            manual.mode = false
         end
         if box and box:IsFocused() then
             pcall(function() box:ReleaseFocus(false) end)
@@ -3071,8 +3072,8 @@ local historyConn = manual.uis.InputBegan:Connect(function(input)
             ch = shiftHeld and string.upper(ch) or string.lower(ch)
         end
         local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
-        if not manual.mode and not manual.isMobile and manual.ctrl and (kc == "A" or kc == "C" or kc == "X" or kc == "V") then manual.arm() end
-        if manual.mode then
+        if not manual.mode and not manual.native and not manual.isMobile and manual.ctrl and (kc == "A" or kc == "C" or kc == "X" or kc == "V") then manual.arm() end
+        if manual.mode and not manual.native then
             if kc == "Return" then
                 submitGate()
             elseif kc == "Escape" then
@@ -3129,7 +3130,7 @@ local historyConn = manual.uis.InputBegan:Connect(function(input)
                 manual.heldKc = kc
                 manual.nextRepeat = os.clock() + 0.45
             end
-        elseif not manual.isMobile then
+        elseif not manual.native and not manual.isMobile then
             if ch then
                 local before = box.Text
                 local pendingCh = ch
@@ -3163,7 +3164,7 @@ end)
 task.spawn(function()
     while gui.Parent do
         local kc = manual.heldKc
-        if kc and manual.mode and (boxFocused or manual.focus) and os.clock() >= (manual.nextRepeat or 0) then
+        if kc and manual.mode and not manual.native and (boxFocused or manual.focus) and os.clock() >= (manual.nextRepeat or 0) then
             local isBack = kc == "Backspace"
             local isDel = kc == "Delete"
             local ch = #kc == 1 and kc or manual.chars[kc]
