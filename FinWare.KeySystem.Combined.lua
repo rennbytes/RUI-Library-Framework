@@ -2692,6 +2692,13 @@ box = mk("TextBox", {
 box.Focused:Connect(function()
     tween(boxStroke, { Color = Theme.Accent, Transparency = 0.15 }, 0.2)
 end)
+-- 23-char cap + no spaces, on the display box itself: covers clients
+-- whose native editing bypasses the proxy/manual paths entirely
+box:GetPropertyChangedSignal("Text"):Connect(function()
+    local t = box.Text:gsub("%s", "")
+    if #t > 23 then t = string.sub(t, 1, 23) end
+    if t ~= box.Text then box.Text = t end
+end)
 box.FocusLost:Connect(function()
     tween(boxStroke, { Color = Theme.Border, Transparency = 0.5 }, 0.2)
 end)
@@ -2723,6 +2730,12 @@ local historyStash = ""
 -- only if they ignored TextEditable (text changes on its own)
 manual = { caret = 1, blink = true, uis = game:GetService("UserInputService"), ts = game:GetService("TextService") }
 manual.isMobile = manual.uis.TouchEnabled and not manual.uis.KeyboardEnabled
+-- thin phones report TouchEnabled=false even with a keyboard: fall
+-- back to viewport shape so the proxy (and its limits) still exist
+if not manual.isMobile and manual.uis.TouchEnabled then
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+    if vp and vp.Y > vp.X then manual.isMobile = true end
+end
 manual.chars = {
     Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
     Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
@@ -2862,8 +2875,14 @@ manual.paste = function()
 end
 manual.pasteAll = function()
     local getter = getclipboard or readclipboard
-    if type(getter) ~= "function" and genv then
+    if type(getter) ~= "function" then
         getter = genv.getclipboard or genv.readclipboard
+    end
+    if type(getter) ~= "function" and getgenv then
+        local okG, g = pcall(getgenv)
+        if okG and type(g) == "table" then
+            getter = g.getclipboard or g.readclipboard
+        end
     end
     local clip = nil
     if type(getter) == "function" then
@@ -2871,7 +2890,11 @@ manual.pasteAll = function()
         if ok and type(res) == "string" then clip = res end
     end
     if not clip then
-        sayStatus("Paste unavailable here, type the key", nil)
+        if manual.isMobile then
+            sayStatus("Paste unavailable, type it or use copy-paste in the keyboard", nil)
+        else
+            sayStatus("Paste unavailable here, type the key", nil)
+        end
         return
     end
     clip = clip:gsub("%s", "")
@@ -2886,6 +2909,9 @@ manual.pasteAll = function()
     box.CursorPosition = manual.caret
     manual.render()
     sayStatus("Pasted.", "Accent")
+    if manual.isMobile then
+        manual.requestFocus()
+    end
 end
 manual.pasteAttempt = function()
     if not manual.paste() then
@@ -2999,6 +3025,8 @@ box.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         manual.focus = true
         if manual.isMobile then
+            -- any press on the box, tap or long-press, routes to the
+            -- proxy so the client treats it as editing the real field
             manual.requestFocus()
         else
             manual.placeCaret(input)
