@@ -1060,6 +1060,7 @@ local ICONS = {
     book = "rbxassetid://125383279695672",
     globe = "rbxassetid://114238209622913",
     clipboard = "rbxassetid://89601995828423",
+    ["repeat"] = "rbxassetid://121886242955173",
 }
 
 -- ImageLabels cannot render https CDN URLs (blank hero on the game dialog):
@@ -3356,8 +3357,8 @@ end)
 -- contents (cleaned to key format). plain text button like [get key]
 manual.pasteBtn = mk("TextButton", {
     Parent = welcomePage,
-    Position = UDim2.new(0, 192, 0, 270),
-    Size = UDim2.new(0, 88, 0, 28),
+    Position = UDim2.new(0, 272, 0, 270),
+    Size = UDim2.new(0, 74, 0, 28),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     Text = "",
@@ -3401,26 +3402,43 @@ end)
 -- proxy that owns the OS keyboard
 manual.modeBtn = mk("TextButton", {
     Parent = welcomePage,
-    Position = UDim2.new(0, 140, 0, 270),
-    Size = UDim2.new(0, 128, 0, 28),
+    Position = UDim2.new(0, 196, 0, 270),
+    Size = UDim2.new(0, 96, 0, 28),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     Text = "",
     AutoButtonColor = false,
 })
+local modeRow = mk("Frame", { Parent = manual.modeBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 })
+mk("UIListLayout", {
+    Parent = modeRow,
+    FillDirection = Enum.FillDirection.Horizontal,
+    VerticalAlignment = Enum.VerticalAlignment.Center,
+    HorizontalAlignment = Enum.HorizontalAlignment.Center,
+    Padding = UDim.new(0, 6),
+})
+manual.modeIcon = makeIcon(modeRow, "repeat", 14, Theme.Text, { LayoutOrder = 1 })
 manual.modeLbl = mk("TextLabel", {
-    Parent = manual.modeBtn,
-    Size = UDim2.new(1, 0, 1, 0),
+    Parent = modeRow,
+    Size = UDim2.new(0, 0, 1, 0),
+    AutomaticSize = Enum.AutomaticSize.X,
     BackgroundTransparency = 1,
     Text = "Switch textbox",
     Font = Enum.Font.GothamMedium,
     TextSize = 12,
     TextColor3 = Theme.Text,
-    TextXAlignment = Enum.TextXAlignment.Center,
+    TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Center,
+    LayoutOrder = 2,
 })
-manual.modeBtn.MouseEnter:Connect(function() manual.modeLbl.TextColor3 = Theme.Accent end)
-manual.modeBtn.MouseLeave:Connect(function() manual.modeLbl.TextColor3 = Theme.Text end)
+manual.modeBtn.MouseEnter:Connect(function()
+    manual.modeLbl.TextColor3 = Theme.Accent
+    manual.modeIcon.ImageColor3 = Theme.Accent
+end)
+manual.modeBtn.MouseLeave:Connect(function()
+    manual.modeLbl.TextColor3 = Theme.Text
+    manual.modeIcon.ImageColor3 = Theme.Text
+end)
 manual.applyMode = function()
     box.TextEditable = manual.native
     if manual.proxy then
