@@ -1866,11 +1866,7 @@ local function openGameDialog(entry)
             if tostring(box.Text or ""):gsub("%s", "") ~= "" then
                 task.defer(submitGate)
             else
-                if manual.requestFocus then
-                    manual.requestFocus()
-                else
-                    box:CaptureFocus()
-                end
+                box:CaptureFocus()
             end
         else
             -- no teleport: destinations refuse third-party teleports
@@ -2429,10 +2425,7 @@ setTab = function(name)
     -- outright (focus flag + held key cleared, native focus released)
     if name ~= "Gate" then
         if manual then
-            manual.focus = false
-            manual.heldKc = nil
-            manual.mode = false
-        end
+                                end
         if box and box:IsFocused() then
             pcall(function() box:ReleaseFocus(false) end)
         end
@@ -2680,10 +2673,8 @@ box = mk("TextBox", {
     Active = true,
     ZIndex = 2,
     ClearTextOnFocus = false,
-    -- always a passive display surface: the manual engine owns editing.
-    -- on mobile a hidden proxy textbox summons the OS keyboard because
-    -- this executor never raises it for the display box itself
-    TextEditable = false,
+    -- plain native textbox, default and only mode
+    TextEditable = true,
 })
 -- NOTE: no CaptureFocus-on-tap here or on the box. debug logs proved
 -- native tap focus works (boxClick + FOCUSED on every click), and
@@ -2721,474 +2712,6 @@ end)
 -- gameProcessedEvent is true for exactly the presses recall needs.
 -- boxFocused already gates this to when the box owns the keyboard
 local historyStash = ""
--- manual edit engine. some executors (Madium and friends) deliver keys
--- to UIS and fire Focused, yet the native TextBox never edits (proven
--- by debug logs: KEY events, zero TEXT changes). the display box is
--- TextEditable=false everywhere; desktop edits through this engine,
--- mobile edits through a hidden proxy textbox that summons the OS
--- keyboard and mirrors into the same state. healthy desktop clients
--- are detected on the first character key and keep native behavior
--- only if they ignored TextEditable (text changes on its own)
-local manual = { caret = 1, blink = true, uis = game:GetService("UserInputService"), ts = game:GetService("TextService") }
--- no keyboard present = mobile, regardless of what TouchEnabled says
--- (thin mobile executors often report TouchEnabled = false)
-manual.isMobile = not manual.uis.KeyboardEnabled
-manual.touch = manual.uis.TouchEnabled
--- input mode: native textbox by default (real caret, real keyboard,
--- real long-press). custom mode swaps in the manual engine and, on
--- touch devices, the proxy that owns the OS keyboard
-manual.native = true
-manual.chars = {
-    Zero = "0", One = "1", Two = "2", Three = "3", Four = "4",
-    Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9",
-    Minus = "-", Equals = "=", LeftBracket = "[", RightBracket = "]",
-    BackSlash = "\\", Semicolon = ";", Quote = "'", Comma = ",",
-    Period = ".", Slash = "/",
-}
-manual.clampCaret = function(t)
-    if manual.caret < 1 then manual.caret = 1 end
-    if manual.caret > #t + 1 then manual.caret = #t + 1 end
-end
-manual.sync = function()
-    manual.clampCaret(box.Text)
-    box.CursorPosition = manual.caret
-end
-manual.prefixW = function(txt)
-    local ok, w = pcall(function()
-        return manual.ts:GetTextSize(txt, 13, Enum.Font.Code, Vector2.new(100000, 100)).X
-    end)
-    if ok and type(w) == "number" then return w end
-    return #txt * 7.8
-end
-manual.range = function()
-    if not manual.anchor then return nil end
-    return math.min(manual.anchor, manual.caret), math.max(manual.anchor, manual.caret)
-end
-manual.render = function()
-    local t = box.Text
-    local lo, hi = manual.range()
-    if lo and hi and hi > lo then
-        local x1 = math.min(282, 40 + manual.prefixW(string.sub(t, 1, lo - 1)))
-        local x2 = math.min(282, 40 + manual.prefixW(string.sub(t, 1, hi - 1)))
-        manual.selFrame.Position = UDim2.new(0, x1, 0, 8)
-        manual.selFrame.Size = UDim2.new(0, math.max(2, x2 - x1), 0, 32)
-        manual.selFrame.Visible = true
-    else
-        manual.selFrame.Visible = false
-    end
-    manual.clampCaret(t)
-    manual.caretFrame.Position = UDim2.new(0, 40 + manual.prefixW(string.sub(t, 1, manual.caret - 1)) - 1, 0, 14)
-    manual.caretFrame.Visible = (manual.focus or boxFocused) and manual.blink
-end
-manual.selFrame = mk("Frame", {
-    Parent = boxShell,
-    Position = UDim2.new(0, 40, 0, 8),
-    Size = UDim2.new(0, 2, 0, 32),
-    BackgroundColor3 = Theme.Accent,
-    BackgroundTransparency = 0.75,
-    BorderSizePixel = 0,
-    ZIndex = 1,
-    Visible = false,
-})
-manual.requestFocus = function()
-    manual.focus = true
-    if not manual.native and manual.proxy then
-        -- custom mode on touch: the proxy owns the OS keyboard; the
-        -- display box is a render surface. sync text only when it
-        -- exists, so an empty proxy never clobbers a real key
-        if box.Text ~= "" and manual.proxy.Text ~= box.Text then
-            manual.proxy.Text = box.Text
-        end
-        pcall(function() manual.proxy:CaptureFocus() end)
-    else
-        pcall(function() box:CaptureFocus() end)
-    end
-end
-manual.caretFrame = mk("Frame", {
-    Parent = boxShell,
-    Position = UDim2.new(0, 40, 0, 14),
-    Size = UDim2.new(0, 2, 0, 20),
-    BackgroundColor3 = Theme.Text,
-    BorderSizePixel = 0,
-    ZIndex = 3,
-    Visible = false,
-})
-task.spawn(function()
-    while boxShell.Parent do
-        manual.blink = not manual.blink
-        manual.render()
-        task.wait(0.55)
-    end
-end)
-manual.deleteRange = function()
-    local lo, hi = manual.range()
-    if not lo then return false end
-    local t = box.Text
-    box.Text = string.sub(t, 1, lo - 1) .. string.sub(t, hi + 1)
-    manual.caret = lo
-    manual.anchor = nil
-    return true
-end
-manual.edit = function(ch, isBack, isDel)
-    if manual.anchor then
-        manual.deleteRange()
-        if isBack or isDel then
-            manual.sync()
-            manual.render()
-            return
-        end
-    end
-    local t = box.Text
-    manual.clampCaret(t)
-    local s = manual.caret
-    if isBack then
-        if s > 1 then
-            box.Text = string.sub(t, 1, s - 2) .. string.sub(t, s)
-            manual.caret = s - 1
-        end
-    elseif isDel then
-        if s <= #t then
-            box.Text = string.sub(t, 1, s - 1) .. string.sub(t, s + 1)
-        end
-    else
-        if #t >= 23 then return end
-        box.Text = string.sub(t, 1, s - 1) .. ch .. string.sub(t, s)
-        manual.caret = s + 1
-    end
-    box.CursorPosition = manual.caret
-    manual.render()
-end
-manual.paste = function()
-    local getter = getclipboard or readclipboard
-    if type(getter) ~= "function" and genv then
-        getter = genv.getclipboard or genv.readclipboard
-    end
-    if type(getter) ~= "function" and getgenv then
-        local okG, g = pcall(getgenv)
-        if okG and type(g) == "table" then getter = g.getclipboard or g.readclipboard end
-    end
-    if type(getter) ~= "function" then return false end
-    local ok, clip = pcall(getter)
-    if not ok or type(clip) ~= "string" then return false end
-    clip = clip:gsub("%s", "")
-    if #clip > 23 then clip = string.sub(clip, 1, 23) end
-    if manual.anchor then manual.edit(nil, true, false) end
-    for i = 1, #clip do manual.edit(string.sub(clip, i, i), false, false) end
-    return true
-end
-manual.pasteAll = function()
-    local getter = getclipboard or readclipboard
-    if type(getter) ~= "function" and genv then getter = genv.getclipboard or genv.readclipboard end
-    if type(getter) ~= "function" and getgenv then
-        local okG, g = pcall(getgenv)
-        if okG and type(g) == "table" then getter = g.getclipboard or g.readclipboard end
-    end
-    local clip = nil
-    if type(getter) == "function" then
-        local ok, res = pcall(getter)
-        if ok and type(res) == "string" then clip = res end
-    end
-    if not clip then
-        sayStatus(manual.isMobile and "Paste unavailable, type it or use copy-paste in the keyboard" or "Paste unavailable here, type the key", nil)
-        return
-    end
-    clip = clip:gsub("%s", "")
-    if #clip > 23 then clip = string.sub(clip, 1, 23) end
-    if clip == "" then
-        sayStatus("Nothing to paste, clipboard is empty", nil)
-        return
-    end
-    box.Text = clip
-    manual.caret = #clip + 1
-    manual.anchor = nil
-    box.CursorPosition = manual.caret
-    manual.render()
-    sayStatus("Pasted.", "Accent")
-    if not manual.native then manual.requestFocus() end
-end
-manual.pasteAttempt = function()
-    if not manual.paste() then sayStatus("Paste unavailable here, type the key", nil) end
-end
-manual.copy = function(cut)
-    local t = box.Text
-    local lo, hi = manual.range()
-    local clip = lo and string.sub(t, lo, hi - 1) or t
-    if type(setclipboard) == "function" then pcall(setclipboard, clip) end
-    if cut then
-        if lo then manual.deleteRange() else box.Text = "" manual.caret = 1 end
-        manual.sync()
-        manual.render()
-    end
-end
-manual.arm = function()
-    manual.mode = true
-    local cp = box.CursorPosition
-    manual.caret = (cp and cp > 0) and cp or (#box.Text + 1)
-    manual.clampCaret(box.Text)
-    box.CursorPosition = manual.caret
-    manual.render()
-end
-manual.placeCaret = function(input, keepAnchor)
-    local relX = input.Position.X - box.AbsolutePosition.X
-    local t = box.Text
-    local best = 1
-    for i = 1, #t + 1 do if manual.prefixW(string.sub(t, 1, i - 1)) <= relX then best = i end end
-    manual.caret = best
-    if not keepAnchor then manual.anchor = nil end
-    box.CursorPosition = best
-    manual.render()
-end
-box.Focused:Connect(function()
-    manual.focus = true
-    manual.render()
-end)
-box.FocusLost:Connect(function()
-    manual.focus = false
-    manual.heldKc = nil
-    manual.render()
-end)
-if manual.touch then
-    -- invisible proxy that owns the OS keyboard in custom mode. it
-    -- covers the input area so the tap focuses it natively (scripted
-    -- CaptureFocus does not raise the keyboard on every executor)
-    manual.proxy = mk("TextBox", {
-        Parent = boxShell,
-        Position = UDim2.new(0, 0, 0, 0),
-        Size = UDim2.new(1, -104, 1, 0),
-        BackgroundTransparency = 1,
-        TextTransparency = 1,
-        PlaceholderColor3 = Color3.fromRGB(0, 0, 0),
-        PlaceholderText = " ",
-        Text = "",
-        Font = Enum.Font.Code,
-        TextSize = 13,
-        Active = false,
-        Visible = false,
-        ZIndex = 1,
-    })
-    manual.proxy.FocusLost:Connect(function(enter)
-        manual.focus = false
-        manual.heldKc = nil
-        manual.render()
-        local hasText = tostring(box.Text or ""):gsub("%s", "") ~= ""
-        if enter and hasText then submitGate() end
-    end)
-    -- mirror keyboard input (typing, paste, autocorrect) into the display
-    -- box. guards: never wipe a non-empty display with an empty proxy,
-    -- and cap length / strip spaces like every other path
-    manual.proxy:GetPropertyChangedSignal("Text"):Connect(function()
-        if manual.proxy.Text == " " then return end
-        local pt = manual.proxy.Text:gsub("%s", "")
-        if #pt > 23 then pt = string.sub(pt, 1, 23) end
-        if pt ~= manual.proxy.Text then manual.proxy.Text = pt end
-        if pt == box.Text then
-            local cp = manual.proxy.CursorPosition
-            if cp and cp > 0 then
-                manual.caret = cp
-                manual.clampCaret(pt)
-            end
-            return
-        end
-        if pt == "" and box.Text ~= "" then
-            manual.proxy.Text = box.Text
-            return
-        end
-        local cp = manual.proxy.CursorPosition
-        manual.caret = (cp and cp > 0) and cp or (#pt + 1)
-        manual.anchor = nil
-        box.Text = pt
-        manual.clampCaret(pt)
-        box.CursorPosition = manual.caret
-        manual.render()
-    end)
-end
-box.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        manual.focus = true
-        if manual.native then
-            -- native mode: the TextBox owns tap, caret and keyboard
-        elseif manual.touch then
-            manual.requestFocus()
-        else
-            manual.placeCaret(input)
-            manual.dragC = manual.caret
-            manual.dragX = input.Position.X
-        end
-    end
-end)
-manual.dragConn = manual.uis.InputChanged:Connect(function(input)
-    if manual.isMobile or not manual.dragC then return end
-    if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-    if not manual.uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then manual.dragC = nil return end
-    if not manual.anchor and math.abs(input.Position.X - manual.dragX) > 4 then manual.anchor = manual.dragC end
-    if manual.anchor then manual.placeCaret(input, true) end
-end)
-boxShell.InputBegan:Connect(function(input)
-    if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-    manual.focus = true
-    local p, bp, bs = input.Position, box.AbsolutePosition, box.AbsoluteSize
-    if p.X >= bp.X and p.X <= bp.X + bs.X and p.Y >= bp.Y and p.Y <= bp.Y + bs.Y then
-        if not manual.isMobile then manual.placeCaret(input) end
-    else
-        manual.requestFocus()
-    end
-end)
-manual.lastKey, manual.lastTime = "", 0
-local historyConn = manual.uis.InputBegan:Connect(function(input)
-    if not (boxFocused or manual.focus) then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        manual.pendingBack = nil
-        manual.heldKc = nil
-    end
-    local kc = input.KeyCode.Name
-    local now = os.clock()
-    if kc == manual.lastKey and now - manual.lastTime < 0.012 then return end
-    manual.lastKey, manual.lastTime = kc, now
-    if kc == "LeftControl" or kc == "RightControl" then manual.ctrl = true end
-    if input.KeyCode == Enum.KeyCode.Up then
-        if #keyHistory > 0 then
-            if historyIdx == 0 then historyStash = box.Text end
-            historyIdx = math.min(historyIdx + 1, #keyHistory)
-            box.Text = keyHistory[historyIdx]
-            manual.caret = #box.Text + 1
-            manual.anchor = nil
-            box.CursorPosition = manual.caret
-            manual.render()
-        end
-    elseif input.KeyCode == Enum.KeyCode.Down then
-        if historyIdx > 0 then
-            historyIdx -= 1
-            box.Text = historyIdx > 0 and keyHistory[historyIdx] or historyStash
-            manual.caret = #box.Text + 1
-            manual.anchor = nil
-            box.CursorPosition = manual.caret
-            manual.render()
-        end
-    else
-        local isBack = kc == "Backspace"
-        local isDel = kc == "Delete"
-        local ch = #kc == 1 and kc or manual.chars[kc]
-        if ch and #kc == 1 and kc:match("^%a$") then
-            local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
-            ch = shiftHeld and string.upper(ch) or string.lower(ch)
-        end
-        local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
-        if not manual.mode and not manual.native and not manual.isMobile and manual.ctrl and (kc == "A" or kc == "C" or kc == "X" or kc == "V") then manual.arm() end
-        if manual.mode and not manual.native then
-            if kc == "Return" then
-                submitGate()
-            elseif kc == "Escape" then
-                pcall(function() box:ReleaseFocus(false) end)
-            elseif manual.ctrl and kc == "V" then
-                manual.pasteAttempt()
-            elseif manual.ctrl and kc == "C" then
-                manual.copy(false)
-            elseif manual.ctrl and kc == "X" then
-                manual.copy(true)
-            elseif manual.ctrl and kc == "A" then
-                manual.anchor = 1
-                manual.caret = #box.Text + 1
-                manual.sync()
-                manual.render()
-            elseif kc == "Left" then
-                if shiftHeld then
-                    if not manual.anchor then manual.anchor = manual.caret end
-                    manual.caret -= 1
-                elseif manual.anchor then
-                    manual.caret = math.min(manual.anchor, manual.caret)
-                    manual.anchor = nil
-                else
-                    manual.caret -= 1
-                end
-                manual.sync()
-                manual.render()
-            elseif kc == "Right" then
-                if shiftHeld then
-                    if not manual.anchor then manual.anchor = manual.caret end
-                    manual.caret += 1
-                elseif manual.anchor then
-                    manual.caret = math.max(manual.anchor, manual.caret)
-                    manual.anchor = nil
-                else
-                    manual.caret += 1
-                end
-                manual.sync()
-                manual.render()
-            elseif kc == "Home" then
-                if shiftHeld and not manual.anchor then manual.anchor = manual.caret end
-                manual.caret = 1
-                if not shiftHeld then manual.anchor = nil end
-                manual.sync()
-                manual.render()
-            elseif kc == "End" then
-                if shiftHeld and not manual.anchor then manual.anchor = manual.caret end
-                manual.caret = #box.Text + 1
-                if not shiftHeld then manual.anchor = nil end
-                manual.sync()
-                manual.render()
-            elseif ch or isBack or isDel then
-                manual.edit(ch, isBack, isDel)
-                manual.heldKc = kc
-                manual.nextRepeat = os.clock() + 0.45
-            end
-        elseif not manual.native and not manual.isMobile then
-            if ch then
-                local before = box.Text
-                local pendingCh = ch
-                task.defer(function()
-                    if manual.mode or not (boxFocused or manual.focus) then return end
-                    if box.Text == before then
-                        manual.arm()
-                        manual.edit(pendingCh, false, false)
-                    end
-                end)
-            elseif isBack then
-                if manual.pendingBack ~= nil then
-                    if box.Text == manual.pendingBack and #box.Text > 0 then
-                        manual.arm()
-                        manual.edit(nil, true, false)
-                    end
-                    manual.pendingBack = nil
-                else
-                    manual.pendingBack = box.Text
-                end
-            end
-        end
-    end
-end)
-manual.ctrlConn = manual.uis.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then manual.dragC = nil end
-    local n = input.KeyCode.Name
-    if n == "LeftControl" or n == "RightControl" then manual.ctrl = false end
-    if n == manual.heldKc then manual.heldKc = nil end
-end)
-task.spawn(function()
-    while gui.Parent do
-        local kc = manual.heldKc
-        if kc and manual.mode and not manual.native and (boxFocused or manual.focus) and os.clock() >= (manual.nextRepeat or 0) then
-            local isBack = kc == "Backspace"
-            local isDel = kc == "Delete"
-            local ch = #kc == 1 and kc or manual.chars[kc]
-            if ch and #kc == 1 and kc:match("^%a$") then
-                local shiftHeld = manual.uis:IsKeyDown(Enum.KeyCode.LeftShift) or manual.uis:IsKeyDown(Enum.KeyCode.RightShift)
-                ch = shiftHeld and string.upper(ch) or string.lower(ch)
-            end
-            if kc == "V" and manual.ctrl then
-                manual.paste()
-            elseif ch or isBack or isDel then
-                manual.edit(ch, isBack, isDel)
-            end
-            manual.nextRepeat = os.clock() + 0.06
-        end
-        task.wait(0.03)
-    end
-end)
-gui.Destroying:Connect(function()
-    historyConn:Disconnect()
-    if manual.ctrlConn then manual.ctrlConn:Disconnect() end
-    if manual.dragConn then manual.dragConn:Disconnect() end
-end)
-
 -- submit pill inset inside the key shell, right edge
 local checkBtn = mk("TextButton", {
     Parent = boxShell,
@@ -3355,16 +2878,16 @@ end)
 
 -- paste button: replaces the whole box with the latest clipboard
 -- contents (cleaned to key format). plain text button like [get key]
-manual.pasteBtn = mk("TextButton", {
+local pasteBtn = mk("TextButton", {
     Parent = welcomePage,
-    Position = UDim2.new(0, 272, 0, 270),
-    Size = UDim2.new(0, 74, 0, 28),
+    Position = UDim2.new(0, 252, 0, 270),
+    Size = UDim2.new(0, 60, 0, 28),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     Text = "",
     AutoButtonColor = false,
 })
-local pasteRow = mk("Frame", { Parent = manual.pasteBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 })
+local pasteRow = mk("Frame", { Parent = pasteBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 })
 mk("UIListLayout", {
     Parent = pasteRow,
     FillDirection = Enum.FillDirection.Horizontal,
@@ -3372,8 +2895,8 @@ mk("UIListLayout", {
     HorizontalAlignment = Enum.HorizontalAlignment.Center,
     Padding = UDim.new(0, 6),
 })
-manual.pasteIcon = makeIcon(pasteRow, "clipboard", 14, Theme.Text, { LayoutOrder = 1 })
-manual.pasteLbl = mk("TextLabel", {
+local pasteIcon = makeIcon(pasteRow, "clipboard", 14, Theme.Text, { LayoutOrder = 1 })
+local pasteLbl = mk("TextLabel", {
     Parent = pasteRow,
     Size = UDim2.new(0, 0, 1, 0),
     AutomaticSize = Enum.AutomaticSize.X,
@@ -3385,90 +2908,50 @@ manual.pasteLbl = mk("TextLabel", {
     TextXAlignment = Enum.TextXAlignment.Left,
     LayoutOrder = 2,
 })
-manual.pasteBtn.MouseEnter:Connect(function()
-    manual.pasteLbl.TextColor3 = Theme.Accent
-    manual.pasteIcon.ImageColor3 = Theme.Accent
+pasteBtn.MouseEnter:Connect(function()
+    pasteLbl.TextColor3 = Theme.Accent
+    pasteIcon.ImageColor3 = Theme.Accent
 end)
-manual.pasteBtn.MouseLeave:Connect(function()
-    manual.pasteLbl.TextColor3 = Theme.Text
-    manual.pasteIcon.ImageColor3 = Theme.Text
+pasteBtn.MouseLeave:Connect(function()
+    pasteLbl.TextColor3 = Theme.Text
+    pasteIcon.ImageColor3 = Theme.Text
 end)
-manual.pasteBtn.MouseButton1Click:Connect(function()
-    manual.pasteAll()
-end)
--- input mode switch: native textbox (default) or the custom engine.
--- lets a user dodge executor textbox bugs without us guessing which
--- client is broken. custom mode arms the engine and, on touch, the
--- proxy that owns the OS keyboard
-manual.modeBtn = mk("TextButton", {
-    Parent = welcomePage,
-    Position = UDim2.new(0, 196, 0, 270),
-    Size = UDim2.new(0, 96, 0, 28),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    Text = "",
-    AutoButtonColor = false,
-})
-local modeRow = mk("Frame", { Parent = manual.modeBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 })
-mk("UIListLayout", {
-    Parent = modeRow,
-    FillDirection = Enum.FillDirection.Horizontal,
-    VerticalAlignment = Enum.VerticalAlignment.Center,
-    HorizontalAlignment = Enum.HorizontalAlignment.Center,
-    Padding = UDim.new(0, 6),
-})
-manual.modeIcon = makeIcon(modeRow, "repeat", 14, Theme.Text, { LayoutOrder = 1 })
-manual.modeLbl = mk("TextLabel", {
-    Parent = modeRow,
-    Size = UDim2.new(0, 0, 1, 0),
-    AutomaticSize = Enum.AutomaticSize.X,
-    BackgroundTransparency = 1,
-    Text = "Switch textbox",
-    Font = Enum.Font.GothamMedium,
-    TextSize = 12,
-    TextColor3 = Theme.Text,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Center,
-    LayoutOrder = 2,
-})
-manual.modeBtn.MouseEnter:Connect(function()
-    manual.modeLbl.TextColor3 = Theme.Accent
-    manual.modeIcon.ImageColor3 = Theme.Accent
-end)
-manual.modeBtn.MouseLeave:Connect(function()
-    manual.modeLbl.TextColor3 = Theme.Text
-    manual.modeIcon.ImageColor3 = Theme.Text
-end)
-manual.applyMode = function()
-    box.TextEditable = manual.native
-    if manual.proxy then
-        manual.proxy.Visible = not manual.native
-        manual.proxy.Active = not manual.native
-        if manual.native then pcall(function() manual.proxy:ReleaseFocus(false) end) end
+pasteBtn.MouseButton1Click:Connect(function()
+    local getter = getclipboard or readclipboard
+    if type(getter) ~= "function" and genv then
+        getter = genv.getclipboard or genv.readclipboard
     end
-    -- custom + touch: proxy receives the taps, display is render-only
-    box.Active = manual.native or not manual.touch
-    manual.modeLbl.Text = manual.native and "Switch textbox" or "Custom textbox on"
-    if not manual.native then
-        manual.arm()
-    else
-        manual.mode = false
+    if type(getter) ~= "function" and getgenv then
+        local okG, g = pcall(getgenv)
+        if okG and type(g) == "table" then getter = g.getclipboard or g.readclipboard end
     end
-end
-manual.modeBtn.MouseButton1Click:Connect(function()
-    manual.native = not manual.native
-    manual.applyMode()
-    sayStatus(manual.native and "Switched to native textbox" or "Switched to custom textbox", "Accent")
+    local clip = nil
+    if type(getter) == "function" then
+        local ok, res = pcall(getter)
+        if ok and type(res) == "string" then clip = res end
+    end
+    if not clip then
+        sayStatus("Paste unavailable here, type the key", nil)
+        return
+    end
+    clip = clip:gsub("%s", "")
+    if #clip > 23 then clip = string.sub(clip, 1, 23) end
+    if clip == "" then
+        sayStatus("Nothing to paste, clipboard is empty", nil)
+        return
+    end
+    box.Text = clip
+    sayStatus("Pasted.", "Accent")
 end)
-manual.applyMode()
+
 
 -- auto-submit toggle: remembered across executes, off by default. when on,
 -- the saved key submits the moment the gate builds, intro be damned
 local autoSubmitOn = readAutoSubmit()
 local toggleBtn = mk("TextButton", {
     Parent = welcomePage,
-    Position = UDim2.new(0, 24, 0, 268),
-    Size = UDim2.new(0, 160, 0, 32),
+    Position = UDim2.new(0, 28, 0, 268),
+    Size = UDim2.new(0, 80, 0, 32),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     Text = "",
@@ -3500,7 +2983,7 @@ mk("TextLabel", {
     Position = UDim2.new(0, 34, 0, 7),
     Size = UDim2.new(0, 120, 0, 18),
     BackgroundTransparency = 1,
-    Text = "Auto-submit",
+    Text = "Auto",
     Font = Enum.Font.Code,
     TextSize = 13,
     TextColor3 = Theme.Text,
