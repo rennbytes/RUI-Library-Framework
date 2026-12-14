@@ -54,6 +54,10 @@ local isMobile = isTouch and not isConsole
 
 local ProtectGui = protectgui or (syn and syn.protect_gui) or function() end
 local GetHui = gethui or function() return CoreGui end
+-- display-order base near int32 max: with a gethui/CoreGui parent this keeps
+-- the ui interactable while the esc menu is open (same trick as the dumper).
+-- relative stacking is preserved by offsets from this base
+local RUI_ORDER_BASE = 2147480000
 
 -- tracks connections + guis so unload actually cleans up
 local cons = {}
@@ -857,7 +861,7 @@ local activeDrag = nil
 local topOrder = 0
 local function bringToFront(g)
     topOrder = topOrder + 1
-    g.DisplayOrder = topOrder
+    g.DisplayOrder = RUI_ORDER_BASE + topOrder
 end
 
 -- set while a keybind element is waiting for a key, so escape closes the window
@@ -946,7 +950,7 @@ function notifs:Init(parent)
     self.Gui = mk("ScreenGui", {
         Name = "RUI_Notifs",
         Parent = parent,
-        DisplayOrder = 1000,
+        DisplayOrder = RUI_ORDER_BASE + 5000,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     })
     ProtectGui(self.Gui)
@@ -1662,7 +1666,7 @@ if type(savedUi) ~= "table" then savedUi = {} end
 
 local function clampOpacity(v)
     v = tonumber(v)
-    if not v or v ~= v then return 0.1 end
+    if not v or v ~= v then return 0.02 end
     return math.clamp(v, UI_OPACITY_MIN, UI_OPACITY_MAX)
 end
 
@@ -2327,7 +2331,7 @@ local function getModalGui()
         Parent = GetHui(),
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        DisplayOrder = 999
+        DisplayOrder = RUI_ORDER_BASE + 4000
     })
     ProtectGui(modalGui)
     track(modalGui)
@@ -3002,7 +3006,7 @@ function Library:GameModal(opts)
         Position = UDim2.new(0, 24, 0, 0),
         Size = UDim2.new(1, -30, 1, 0),
         BackgroundTransparency = 1,
-        Text = "# " .. tostring(opts.PlaceId or "—"),
+        Text = "# " .. tostring(opts.PlaceId or "-"),
         Font = Enum.Font.GothamBold,
         TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left
@@ -3107,7 +3111,7 @@ function Library:GameModal(opts)
         Position = UDim2.new(0, 54, 0, 2),
         Size = UDim2.new(1, -54, 0, 24),
         BackgroundTransparency = 1,
-        Text = opts.ScriptTitle or ((opts.Name or "Script") .. " — Script"),
+        Text = opts.ScriptTitle or ((opts.Name or "Script") .. " - Script"),
         Font = Enum.Font.GothamBold,
         TextSize = 15,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -3403,7 +3407,7 @@ end
 -- the discord card: banner, mark, the short story and one wide button. built
 -- from the same tokens as everything else so it reads as part of the hud
 function Library:DiscordCard(link)
-    link = link or "https://discord.com/invite/D9aNaPSpNw"
+    link = link or "https://discord.com/invite/3HW9dKgsZy"
     local parent = getModalGui()
     local CARD_W = 340
     local CARD_H = 342
@@ -3700,7 +3704,7 @@ function Library:DiscordCard(link)
             joinLbl.Text = "Invite copied"
             if joinIcon then joinIcon.Image = ICONS["check"] end
         else
-            joinLbl.Text = "Invite: D9aNaPSpNw"
+            joinLbl.Text = "Invite: 3HW9dKgsZy"
         end
         task.delay(2, function()
             if not joinLbl.Parent then return end
@@ -4088,7 +4092,7 @@ function Library:CreateWindow(options)
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         IgnoreGuiInset = true,
-        DisplayOrder = 999
+        DisplayOrder = RUI_ORDER_BASE + 4000
     })
     track(dragBarGui)
 
@@ -4284,7 +4288,7 @@ function Library:CreateWindow(options)
     -- seconds, 0 for a lifetime key) and every window reads it once a second.
     -- window:SetKeyTime(exp) and RUI:SetKeyTime(exp) still work for a manual
     -- hand-off.
-    local DISCORD_INVITE = "https://discord.com/invite/D9aNaPSpNw"
+    local DISCORD_INVITE = "https://discord.com/invite/3HW9dKgsZy"
 
     local keyChip = mk("Frame", {
         Parent = topbar,
@@ -9077,9 +9081,9 @@ if tabObj.Background then
 
         -- these two have no flag defaults of their own, put them back by hand
         if opacityHandle then
-            opacityHandle:Set(90)
+            opacityHandle:Set(98)
         else
-            windowObj.UserOpacity = 0.1
+            windowObj.UserOpacity = 0.02
             canvasGroup.GroupTransparency = windowObj.UserOpacity
         end
         if toggleKeyHandle then
@@ -9090,7 +9094,7 @@ if tabObj.Background then
 
         -- the reset is itself a preference: store the defaults so the next
         -- execute comes up looking reset instead of bringing the old theme back
-        savedUi.Opacity = 0.1
+        savedUi.Opacity = 0.02
         saveUiState()
 
         -- put window back
