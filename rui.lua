@@ -4882,8 +4882,14 @@ function Library:CreateWindow(options)
         end))
     end
 
+    -- the esc menu consumes keys as "processed", so the toggle keybind is
+    -- dead while it is open unless we know the menu is up and let that one
+    -- key through. everything else stays gated exactly as before
+    local menuOpen = false
+    track(GuiService.MenuOpened:Connect(function() menuOpen = true end))
+    track(GuiService.MenuClosed:Connect(function() menuOpen = false end))
     track(UserInputService.InputBegan:Connect(function(input, processed)
-        if processed then return end
+        if processed and not (menuOpen and input.KeyCode == windowObj.Keybind) then return end
         -- click outside an open dropdown collapses it
         if activeDropdown and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
             local frame = activeDropdown.Frame
