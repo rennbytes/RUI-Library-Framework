@@ -859,8 +859,12 @@ local activeDrag = nil
 
 -- most recently clicked window sits on top of the others
 local topOrder = 0
+-- ring within a small band: every click raises a window, but the order
+-- must never climb past the modal (+4000) or notifs (+5000) layers or
+-- dialogs start rendering UNDER the main ui. 100 slots is plenty for
+-- relative window stacking and can never overflow.
 local function bringToFront(g)
-    topOrder = topOrder + 1
+    topOrder = topOrder % 100 + 1
     g.DisplayOrder = RUI_ORDER_BASE + topOrder
 end
 
@@ -1978,9 +1982,6 @@ function Library:Unload()
         ContextActionService:UnbindAction(GATE_BLOCK_KEYS)
     end)
     table.clear(cons)
-    if notifs.Gui then
-        notifs.Gui:Destroy()
-    end
     table.clear(Theme.themed)
     table.clear(savedFlags)
     table.clear(flagSyncing)
@@ -5650,12 +5651,34 @@ function Library:CreateWindow(options)
                                 tween(knobStroke, {Thickness = 2, Transparency = 0.3}, 0.2)
                             end
                         end))
+                        -- touch on the knob may be a scroll, not a slider drag:
+                        -- don't claim it until the gesture turns horizontal.
+                        -- Active=false keeps the knob from sinking the touch so
+                        -- the ScrollingFrame can still scroll. mouse is instant
+                        local pressInput, pressPos = nil, nil
+                        knobHitbox.Active = false
                         track(knobHitbox.InputBegan:Connect(function(input)
-                            if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and not dragInput then
+                            if dragInput then return end
+                            if input.UserInputType == Enum.UserInputType.MouseButton1 then
                                 startDrag(input)
+                            elseif input.UserInputType == Enum.UserInputType.Touch then
+                                pressInput = input
+                                pressPos = input.Position
                             end
                         end))
                         track(UserInputService.InputChanged:Connect(function(input)
+                            if pressInput and input == pressInput and not dragging then
+                                local dx = math.abs(input.Position.X - pressPos.X)
+                                local dy = math.abs(input.Position.Y - pressPos.Y)
+                                if dx > 8 and dx > dy then
+                                    local claimed = pressInput
+                                    pressInput = nil
+                                    startDrag(claimed)
+                                elseif dy > 8 then
+                                    pressInput = nil -- vertical: it's a scroll
+                                end
+                                return
+                            end
                             if not dragging then return end
                             -- touch is weird u gotta check which finger or sliders break
                             if input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput then return end
@@ -5664,6 +5687,10 @@ function Library:CreateWindow(options)
                             end
                         end))
                         track(UserInputService.InputEnded:Connect(function(input)
+                            if pressInput and input == pressInput then
+                                pressInput = nil
+                                return
+                            end
                             if not dragging then return end
                             if input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput then return end
                             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
