@@ -2477,6 +2477,7 @@ function Library:Modal(opts)
             headerIcon.ImageRectSize = id.Size
         end
         headerIcon.Visible = true
+        if opts.Danger then headerIcon.ImageColor3 = DANGER end
         bodyTitle.Size = UDim2.new(1, -27, 1, 0)
     end
     applyTitleIcon(opts.Icon)
