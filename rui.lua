@@ -2332,7 +2332,8 @@ local function getModalGui()
         Parent = GetHui(),
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        DisplayOrder = RUI_ORDER_BASE + 4000
+        -- top band: above gate (+6000), notifs (+5000) and windows
+        DisplayOrder = RUI_ORDER_BASE + 7000
     })
     ProtectGui(modalGui)
     track(modalGui)
@@ -9034,7 +9035,9 @@ if tabObj.Background then
         -- gate sits on top, but the player keeps control of their character
         gateActive = true
         gateOldDisplay = gui.DisplayOrder
-        gui.DisplayOrder = 2147483647
+        -- fixed band, never int-max: the modal sits at +7000 above the
+        -- gate, so a stale max order can no longer bury dialogs
+        gui.DisplayOrder = RUI_ORDER_BASE + 6000
 
         -- hide the drag bar and fab while the gate is up, they live above everything
         dragBar.Visible = false
