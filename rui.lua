@@ -2326,14 +2326,28 @@ end
 local modalGui = nil
 
 local function getModalGui()
-    if modalGui and modalGui.Parent then return modalGui end
+    -- dynamic top: one above every existing RUI ScreenGui, measured at
+    -- open time. a fixed band failed once a stale order outlived its
+    -- writer; measuring can't go stale
+    local top = RUI_ORDER_BASE
+    for _, c in ipairs(cons) do
+        if typeof(c) == "Instance" and c:IsA("ScreenGui") and c ~= modalGui then
+            top = math.max(top, c.DisplayOrder)
+        end
+    end
+    -- floor keeps the modal above the gate band even if it opens before
+    -- any window exists; the measured max handles everything after
+    top = math.min(2147483646, math.max(top, RUI_ORDER_BASE + 7000) + 1)
+    if modalGui and modalGui.Parent then
+        modalGui.DisplayOrder = top
+        return modalGui
+    end
     modalGui = mk("ScreenGui", {
         Name = "RUI_Modal",
         Parent = GetHui(),
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        -- top band: above gate (+6000), notifs (+5000) and windows
-        DisplayOrder = RUI_ORDER_BASE + 7000
+        DisplayOrder = top
     })
     ProtectGui(modalGui)
     track(modalGui)
