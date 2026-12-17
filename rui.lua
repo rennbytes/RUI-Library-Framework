@@ -2649,7 +2649,10 @@ function Library:Modal(opts)
                 ImageTransparency = 0.1
             })
             if tint and btnIcons[b] then
-                pinIconColor(btnIcons[b], tint)
+                -- on a coloured button the icon must contrast with the FILL,
+                -- not match it: use the same ink as the label (the theme
+                -- background), otherwise a red icon vanishes on a red pill
+                pinIconColor(btnIcons[b], Theme.Themes.Default.Background)
             end
         end
         local bLabel = mk("TextLabel", {
@@ -2871,7 +2874,8 @@ function Library:Modal(opts)
             end
             if btnIcons[nextBtn] then
                 if finishPage then
-                    pinIconColor(btnIcons[nextBtn], opts.Danger and DANGER or Theme.Themes.Default.Accent)
+                    -- filled button: icon takes the label ink, not the fill
+                    pinIconColor(btnIcons[nextBtn], Theme.Themes.Default.Background)
                 else
                     unpinIconColor(btnIcons[nextBtn])
                     Theme:Register(btnIcons[nextBtn], "ImageColor3", "Text")
@@ -5123,6 +5127,8 @@ function Library:CreateWindow(options)
             return
         end
         if input.KeyCode == windowObj.Keybind and not listeningKeybind then
+            -- search palette owns the screen while open
+            if windowObj.SearchOpen then return end
             if windowObj.Locked and not windowObj.Hidden then return end
             setHidden(not windowObj.Hidden)
         end
@@ -10566,7 +10572,6 @@ if tabObj.Background then
         Padding = UDim.new(0, 2)
     })
     mk("UIPadding", { Parent = searchUi.results, PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) })
-    Library._AddEdgeFade(searchUi.results)
 
     local function searchEscape(text)
         return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
@@ -10584,8 +10589,8 @@ if tabObj.Background then
         windowObj.SearchOpen = open
         -- tabs stop taking clicks while the palette is up; the overlay
         -- also blocks, this makes it explicit and restores cleanly
-        for _, tab in pairs(gateTabs) do
-            if tab.Btn then tab.Btn.Active = not open end
+        for _, tab in ipairs(windowObj.Tabs) do
+            if tab.Button then tab.Button.Active = not open end
         end
     end
     local function closeSearch(instant)
@@ -10621,27 +10626,56 @@ if tabObj.Background then
         searchUi.input.Text = ""
         task.defer(function() pcall(function() searchUi.input:CaptureFocus() end) end)
     end
+    local function scrollToSection(tab, sectionName)
+        if not (sectionName and tab.SectionDefs and tab.ContentScroll) then return end
+        local idx = nil
+        for i, d in ipairs(tab.SectionDefs) do
+            if d.Name == sectionName then idx = i break end
+        end
+        local ref = idx and tab.SectionRefs and tab.SectionRefs[idx]
+        local sc = tab.ContentScroll
+        if not (ref and ref.Frame and ref.Frame.Parent and sc) then return end
+        local target = ref.Frame.AbsolutePosition.Y - sc.AbsolutePosition.Y + sc.CanvasPosition.Y - 12
+        TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            CanvasPosition = Vector2.new(sc.CanvasPosition.X, math.max(0, target))
+        }):Play()
+    end
     local function jumpTo(entry)
         closeSearch(true)
-        if entry.Tab and entry.Tab.Select then
-            entry.Tab.Select()
-        end
-        if entry.Section and entry.Tab and entry.Tab.SectionDefs and entry.Tab.SectionRefs and entry.Tab.ContentScroll then
-            local idx = nil
-            for i, d in ipairs(entry.Tab.SectionDefs) do
-                if d.Name == entry.Section then idx = i break end
-            end
-            local ref = idx and entry.Tab.SectionRefs[idx]
-            local sc = entry.Tab.ContentScroll
-            if ref and ref.Frame and ref.Frame.Parent and sc then
-                task.defer(function()
-                    local target = ref.Frame.AbsolutePosition.Y - sc.AbsolutePosition.Y + sc.CanvasPosition.Y - 12
-                    TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                        CanvasPosition = Vector2.new(sc.CanvasPosition.X, math.max(0, target))
-                    }):Play()
+        -- belt and braces: the guard in SelectTab must be clear by now
+        windowObj.SearchOpen = false
+        if entry.Tab then
+            local switched = false
+            pcall(function()
+                switched = windowObj:SelectTab(entry.Tab.Name)
+            end)
+            if not switched then
+                -- either already on the tab (fine) or a stuck switch lock:
+                -- clear it and retry once so a dead click can't persist
+                windowObj.switching = false
+                pcall(function()
+                    switched = windowObj:SelectTab(entry.Tab.Name)
                 end)
             end
         end
+        -- content builds lazily on first open, so the scroll target can be
+        -- missing right after the switch: retry briefly instead of giving up
+        task.spawn(function()
+            for attempt = 1, 6 do
+                if entry.Section and entry.Tab and entry.Tab.SectionRefs then
+                    local idx = nil
+                    for i, d in ipairs(entry.Tab.SectionDefs or {}) do
+                        if d.Name == entry.Section then idx = i break end
+                    end
+                    local ref = idx and entry.Tab.SectionRefs[idx]
+                    if ref and ref.Frame and ref.Frame.Parent then
+                        scrollToSection(entry.Tab, entry.Section)
+                        return
+                    end
+                end
+                task.wait(0.1)
+            end
+        end)
     end
     local function renderResults()
         searchUi.gen = searchUi.gen + 1
@@ -10706,8 +10740,30 @@ if tabObj.Background then
             row.MouseLeave:Connect(function()
                 tween(row, {BackgroundTransparency = 1}, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             end)
-            row.MouseButton1Click:Connect(function()
-                jumpTo({Tab = t, Section = section})
+            -- activate on click and on a clean tap: inside a scrolling
+            -- list some clients hold MouseButton1Click back, a tap that
+            -- never travels is unambiguous
+            local pressAt = nil
+            local function activate()
+                -- surface failures instead of dying silently: a blocked
+                -- switch is otherwise indistinguishable from a dead click
+                local ok, err = pcall(jumpTo, {Tab = t, Section = section})
+                if not ok then
+                    pcall(function() Library:Notify("Search error", tostring(err), 6, "error") end)
+                end
+            end
+            row.MouseButton1Click:Connect(activate)
+            row.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    pressAt = input.Position
+                end
+            end)
+            row.InputEnded:Connect(function(input)
+                if not pressAt then return end
+                local dx = input.Position.X - pressAt.X
+                local dy = input.Position.Y - pressAt.Y
+                pressAt = nil
+                if dx * dx + dy * dy <= 100 then activate() end
             end)
             -- staggered fade-slide in, invalidated by the next search
             row.BackgroundTransparency = 1
