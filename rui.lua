@@ -189,7 +189,7 @@ local function httpGet(url)
 end
 
 -- default theme, initial value and the reset button both use this
-local DEFAULT_THEME = "Midnight"
+local DEFAULT_THEME = "FinWare"
 
 -- executor clipboards are a grab bag, try the common ones
 local function copyToClipboard(s)
@@ -250,17 +250,19 @@ local Theme = {
             Notification = Color3.fromRGB(215, 215, 222),
             Shadow = Color3.fromRGB(0, 0, 0)
         },
-        Midnight = {
-            Background = Color3.fromRGB(10, 12, 22),
-            Container = Color3.fromRGB(18, 20, 32),
-            Section = Color3.fromRGB(14, 16, 28),
-            Border = Color3.fromRGB(35, 40, 60),
-            Accent = Color3.fromRGB(70, 150, 255),
-            Text = Color3.fromRGB(255, 255, 255),
-            SubText = Color3.fromRGB(170, 185, 210),
-            Hover = Color3.fromRGB(26, 28, 42),
-            Click = Color3.fromRGB(12, 14, 24),
-            Notification = Color3.fromRGB(20, 22, 35),
+        -- palette sampled from the FinWare mark: deep navy body, brighter
+        -- blue panels, cyan glow accent, pale rim-light text
+        FinWare = {
+            Background = Color3.fromRGB(13, 20, 38),
+            Container = Color3.fromRGB(21, 32, 58),
+            Section = Color3.fromRGB(16, 25, 46),
+            Border = Color3.fromRGB(36, 54, 92),
+            Accent = Color3.fromRGB(79, 195, 255),
+            Text = Color3.fromRGB(234, 242, 255),
+            SubText = Color3.fromRGB(159, 180, 212),
+            Hover = Color3.fromRGB(27, 41, 72),
+            Click = Color3.fromRGB(10, 16, 30),
+            Notification = Color3.fromRGB(23, 35, 62),
             Shadow = Color3.fromRGB(0, 0, 0)
         },
         Forest = {
@@ -1677,7 +1679,9 @@ end
 local function saveUiState()
     writeJson(UI_STATE_FILE, {
         Theme = Theme.CurrentTheme,
-        Opacity = clampOpacity(savedUi.Opacity)
+        Opacity = clampOpacity(savedUi.Opacity),
+        Sidebar = savedUi.Sidebar and true or false,
+        Island = savedUi.Island ~= false
     })
 end
 
@@ -1693,6 +1697,10 @@ local function queueUiStateSave()
 end
 
 -- applied before the first window exists so every registered colour picks it up
+-- old ui.cfg files saved "Midnight"; that preset is now "FinWare"
+if type(savedUi.Theme) == "string" and savedUi.Theme == "Midnight" then
+    savedUi.Theme = "FinWare"
+end
 if type(savedUi.Theme) == "string" and Theme.Themes[savedUi.Theme] then
     pcall(function() Theme:SetTheme(savedUi.Theme) end)
 end
@@ -1864,6 +1872,46 @@ function Library:AddTheme(name, colors)
 end
 
 -- ---- key services ----
+
+-- edge fades for any scrolling frame: top/bottom background gradient
+-- masks that appear only when content is scrolled past that edge.
+-- (Roblox cannot blur UI behind a frame; this is the standard stand-in)
+function Library._AddEdgeFade(scroll)
+    local host = scroll and scroll.Parent
+    if not host then return end
+    local fades = {}
+    for _, spec in ipairs({{0, false}, {1, true}}) do
+        local fade = mk("Frame", {
+            Parent = host,
+            Position = spec[1] == 0 and scroll.Position
+                or scroll.Position + UDim2.new(0, 0, scroll.Size.Y.Scale, scroll.Size.Y.Offset) - UDim2.new(0, 0, 0, 26),
+            Size = UDim2.new(scroll.Size.X.Scale, scroll.Size.X.Offset, 0, 26),
+            BackgroundColor3 = Theme.Themes.Default.Background,
+            BorderSizePixel = 0,
+            ZIndex = 10,
+            Visible = false
+        })
+        Theme:Register(fade, "BackgroundColor3", "Background")
+        mk("UIGradient", {
+            Parent = fade,
+            Rotation = 90,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, spec[2] and 1 or 0),
+                NumberSequenceKeypoint.new(1, spec[2] and 0 or 1)
+            })
+        })
+        fades[spec[1] == 0 and 1 or 2] = fade
+    end
+    local function refresh()
+        local pos = scroll.CanvasPosition.Y
+        fades[1].Visible = pos > 2
+        fades[2].Visible = pos + scroll.AbsoluteSize.Y < scroll.AbsoluteCanvasSize.Y - 2
+    end
+    track(scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(refresh))
+    track(scroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(refresh))
+    track(scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(refresh))
+    task.defer(refresh)
+end
 
 function Library:SetIcon(name, id)
     if type(name) ~= "string" then return false end
@@ -2522,7 +2570,7 @@ function Library:Modal(opts)
         local dotsLayout = mk("UIListLayout", {
             Parent = dotsRow,
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding = UDim.new(0, 6),
+            Padding = UDim.new(0, 8),
             FillDirection = Enum.FillDirection.Horizontal,
             HorizontalAlignment = Enum.HorizontalAlignment.Center
         })
@@ -2593,7 +2641,7 @@ function Library:Modal(opts)
         mk("UIPadding", {
             Parent = bRow,
             PaddingLeft = UDim.new(0, iconName and 10 or 6),
-            PaddingRight = UDim.new(0, 6)
+            PaddingRight = UDim.new(0, 8)
         })
         if iconName then
             btnIcons[b] = mkIcon(iconName, bRow, 14, tint and nil or "Text", {
@@ -2617,7 +2665,7 @@ function Library:Modal(opts)
         })
         Theme:Register(bLabel, "TextColor3", tint and "Background" or "Text")
         btnLabels[b] = bLabel
-        mk("UICorner", {Parent = b, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = b, CornerRadius = UDim.new(0, 8)})
         -- base is mutable, paged buttons swap between container and accent as
         -- the page changes. hover states are derived from it on the fly so a
         -- page swap never leaves a stale accent stuck underneath the cursor.
@@ -2729,7 +2777,7 @@ function Library:Modal(opts)
                 LayoutOrder = 3
             })
             Theme:Register(box, "BackgroundColor3", "Container")
-            mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 6)})
+            mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 8)})
             Theme:Register(mk("UIStroke", {
                 Parent = box, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5
             }), "Color", "Border")
@@ -3016,7 +3064,7 @@ function Library:GameModal(opts)
         BorderSizePixel = 0
     })
     Theme:Register(placeChip, "BackgroundColor3", "Section")
-    mk("UICorner", {Parent = placeChip, CornerRadius = UDim.new(0, 6)})
+    mk("UICorner", {Parent = placeChip, CornerRadius = UDim.new(0, 8)})
     mkIcon("coins", placeChip, 12, "Accent", {Position = UDim2.new(0, 7, 0.5, -6), ImageTransparency = 0.1})
     local placeLbl = mk("TextLabel", {
         Parent = placeChip,
@@ -3041,7 +3089,7 @@ function Library:GameModal(opts)
         AutoButtonColor = false
     })
     Theme:Register(closeBtn, "BackgroundColor3", "Section")
-    mk("UICorner", {Parent = closeBtn, CornerRadius = UDim.new(0, 6)})
+    mk("UICorner", {Parent = closeBtn, CornerRadius = UDim.new(0, 8)})
     mkIcon("x", closeBtn, 12, "SubText", {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0.5, 0, 0.5, 0),
@@ -3841,6 +3889,9 @@ function Library:CreateWindow(options)
 
     -- viewport wasnt ready up top so check again lol
     local curViewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1920, 1080)
+    -- the gui ignores the topbar inset, so draggable/resizable things
+    -- reserve the topbar strip themselves instead of the engine doing it
+    local TOPBAR = 40
     local curIsMobile = isTouch and not isConsole
     local curIsPhone = curIsMobile and (math.min(curViewport.X, curViewport.Y) < 700)
     local curIsTablet = curIsMobile and not curIsPhone
@@ -3868,7 +3919,7 @@ function Library:CreateWindow(options)
         if not (xs and xo and ys and yo) then return nil end
         local vp = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1920, 1080)
         local x = math.clamp(xs * vp.X + xo, 0, math.max(0, vp.X - FAB_W))
-        local y = math.clamp(ys * vp.Y + yo, FAB_H / 2, math.max(FAB_H / 2, vp.Y - FAB_H / 2))
+        local y = math.clamp(ys * vp.Y + yo, TOPBAR + FAB_H / 2, math.max(TOPBAR + FAB_H / 2, vp.Y - FAB_H / 2))
         return UDim2.new(0, math.floor(x), 0, math.floor(y))
     end
     local function saveFabPos(pos)
@@ -3879,6 +3930,9 @@ function Library:CreateWindow(options)
         Name = "RUI",
         Parent = GetHui(),
         ResetOnSpawn = false,
+        -- full screen: y=0 is the true top. the topbar region is now
+        -- usable, so every clamp below reserves TOPBAR itself
+        IgnoreGuiInset = true,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     })
     ProtectGui(gui)
@@ -4252,7 +4306,7 @@ function Library:CreateWindow(options)
     local HEADER_DISCORD_W = 88
     local titleLbl = mk("TextLabel", {
         Parent = topbar,
-        Size = UDim2.new(1, -(74 + KEY_CLOCK_W + 8 + HEADER_DISCORD_W + HEADER_PAD + 8), 1, 0),
+        Size = UDim2.new(1, -(74 + KEY_CLOCK_W + 8 + 24 + 8 + HEADER_DISCORD_W + HEADER_PAD + 8), 1, 0),
         Position = UDim2.new(0, 74, 0, -1),
         BackgroundTransparency = 1,
         Text = title,
@@ -4279,6 +4333,8 @@ function Library:CreateWindow(options)
     addTrafficHover(maxVisual, Color3.fromRGB(39, 201, 63))
     
     local windowObj = {
+        -- session start, used by the Home uptime stat
+        StartClock = os.clock(),
         -- the config folder this window reads and writes. travels with the
         -- window so a shared library instance still keeps scripts apart
         ConfigScope = configScope,
@@ -4451,7 +4507,7 @@ function Library:CreateWindow(options)
         FillDirection = Enum.FillDirection.Horizontal,
         VerticalAlignment = Enum.VerticalAlignment.Center,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        Padding = UDim.new(0, 6)
+        Padding = UDim.new(0, 8)
     })
     mkIcon("discord", headerDiscordRow, 12, "Text", {
         LayoutOrder = 1,
@@ -4555,10 +4611,14 @@ function Library:CreateWindow(options)
         setHidden(true)
     end))
 
-    track(minBtn.MouseButton1Click:Connect(function()
+    -- one function for the minimize state so the titlebar button and the
+    -- dynamic island's Restore action drive the same path
+    local function setMinimized(v)
         if windowObj.Locked then return end
-        windowObj.Minimized = not windowObj.Minimized
-        if windowObj.Minimized then
+        v = v and true or false
+        if windowObj.Minimized == v then return end
+        windowObj.Minimized = v
+        if v then
             -- remember the size they had so we can put it back, not the default
             windowObj.PreMinSize = canvasGroup.Size
             tween(canvasGroup, {Size = UDim2.new(0, canvasGroup.Size.X.Offset, 0, 40)}, 0.4, Enum.EasingStyle.Quint)
@@ -4568,6 +4628,10 @@ function Library:CreateWindow(options)
             dragBar.Visible = true
         end
         syncMinimizedUi()
+    end
+    windowObj.Minimize = setMinimized
+    track(minBtn.MouseButton1Click:Connect(function()
+        setMinimized(not windowObj.Minimized)
     end))
 
     track(maxBtn.MouseButton1Click:Connect(function()
@@ -4652,6 +4716,7 @@ function Library:CreateWindow(options)
             Padding = UDim.new(0, 7)
         })
         keyHintBox = keyHint
+        windowObj.KeyHintIcon = mkIcon("key-round", keyHint, 12, "SubText", { LayoutOrder = 0, ImageTransparency = 0.1 })
         keyHintChip = mk("TextLabel", {
             Parent = keyHint,
             LayoutOrder = 1,
@@ -4669,7 +4734,7 @@ function Library:CreateWindow(options)
             Parent = keyHintChip,
             MaxSize = Vector2.new(60, 30)
         })
-        local keyHintTail = mk("TextLabel", {
+        windowObj.KeyHintTail = mk("TextLabel", {
             Parent = keyHint,
             LayoutOrder = 2,
             Size = UDim2.new(0, 0, 1, 0),
@@ -4680,8 +4745,11 @@ function Library:CreateWindow(options)
             TextSize = 10,
             TextXAlignment = Enum.TextXAlignment.Left
         })
-        Theme:Register(keyHintTail, "TextColor3", "SubText")
+        Theme:Register(windowObj.KeyHintTail, "TextColor3", "SubText")
     end
+    -- after the key-hint resize above: tabList is shortened to clear the
+    -- chip, so the bottom fade lands on the list edge, not over the chip
+    Library._AddEdgeFade(tabList)
 
     -- collapsed to a 40px bar the two columns still paint (and still take
     -- clicks) past the edge, so the bar keeps only its header
@@ -4690,6 +4758,9 @@ function Library:CreateWindow(options)
         if keyHintBox then keyHintBox.Visible = not minimized end
         if tabContainer then tabContainer.Visible = not minimized end
         if contentContainer then contentContainer.Visible = not minimized end
+        -- grip rides the sidebar: gone with it when the window is just
+        -- the title strip, back when restored. single source of truth
+        if windowObj.SideGrip then windowObj.SideGrip.Visible = not minimized end
     end
 
     contentContainer = mk("Frame", {
@@ -4699,6 +4770,128 @@ function Library:CreateWindow(options)
         BackgroundTransparency = 1,
         ClipsDescendants = true
     })
+
+    -- sidebar collapse: icon-only rail, state persisted in RUI/ui.cfg.
+    -- the handle is a slim grip centered on the sidebar's right edge,
+    -- so it never collides with tabs or the header row
+    windowObj.TabRefs = {}
+    windowObj.SidebarCollapsed = savedUi.Sidebar == true
+    local sideHandle = mk("TextButton", {
+        Parent = canvasGroup,
+        -- centered on the sidebar divider: half in the rail, half over
+        -- content, so it never crowds the icon column
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, 150, 0.5, 0),
+        Size = UDim2.new(0, 12, 0, 44),
+        BackgroundColor3 = Theme.Themes.Default.Container,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 5
+    })
+    Theme:Register(sideHandle, "BackgroundColor3", "Container")
+    mk("UICorner", {Parent = sideHandle, CornerRadius = UDim.new(1, 0)})
+    local sideHandleStroke = mk("UIStroke", {Parent = sideHandle, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.25})
+    local sideHandleIcon = mkIcon("chevrons-left", sideHandle, 11, "SubText", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0)
+    })
+    -- quiet grip: brightens on hover so it reads as interactive without
+    -- shouting on top of the content behind it
+    track(sideHandle.MouseEnter:Connect(function()
+        tween(sideHandle, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.15)
+        tween(sideHandleStroke, {Color = Theme.Themes.Default.Accent, Transparency = 0.5}, 0.15)
+        tween(sideHandleIcon, {ImageColor3 = Theme.Themes.Default.Accent, ImageTransparency = 0}, 0.15)
+    end))
+    track(sideHandle.MouseLeave:Connect(function()
+        tween(sideHandle, {BackgroundColor3 = Theme.Themes.Default.Container}, 0.15)
+        tween(sideHandleStroke, {Color = Theme.Themes.Default.Border, Transparency = 0.25}, 0.15)
+        tween(sideHandleIcon, {ImageColor3 = Theme.Themes.Default.SubText, ImageTransparency = 0.1}, 0.15)
+    end))
+    local function styleTabRef(ref)
+        local collapsed = windowObj.SidebarCollapsed
+        -- no button-width tween: the button is (1,-20) inside the rail, so
+        -- its width already follows the container smoothly. padding alone
+        -- recenters the icon (row is 32 wide collapsed, icon 14, so 9px)
+        tween(ref.Label, {TextTransparency = collapsed and 1 or 0}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(ref.Pad, {
+            PaddingLeft = UDim.new(0, collapsed and 9 or 14),
+            PaddingRight = UDim.new(0, collapsed and 9 or 8)
+        }, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        -- icon-only rail gets a circular active highlight, expanded keeps
+        -- the soft rounded square
+        if ref.Corner then
+            tween(ref.Corner, {CornerRadius = collapsed and UDim.new(1, 0) or UDim.new(0, 8)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        end
+    end
+    -- icon-only rail has the width budget for two columns of section cards.
+    -- deterministic: sections are reparented into two auto-height columns
+    -- (odd -> left, even -> right) instead of relying on UIListLayout wrap,
+    -- which would not pair them when other full-width children interleave
+    windowObj.ApplyContentGrid = function(t)
+        local collapsed = windowObj.SidebarCollapsed
+        if not (t.GridFrame and t.GridCols) then return end
+        t.GridFrame.Visible = collapsed
+        -- the accent separators belong to the single-column flow; in the
+        -- two-column grid they would cut across both cards
+        for _, sep in ipairs(t.Separators or {}) do
+            if sep.Parent then sep.Visible = not collapsed end
+        end
+        for i, ref in ipairs(t.SectionRefs or {}) do
+            local fr = ref.Frame
+            if fr and fr.Parent then
+                local h = fr.Size.Y.Offset
+                if collapsed then
+                    fr.Parent = t.GridCols[(i % 2 == 1) and 1 or 2]
+                    fr.LayoutOrder = ref.Order
+                    tween(fr, {Size = UDim2.new(1, 0, 0, h)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                else
+                    fr.Parent = t.ContentScroll
+                    fr.LayoutOrder = ref.Order
+                    tween(fr, {Size = UDim2.new(1, -20, 0, h)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                end
+            end
+        end
+    end
+    local function applySidebarState()
+        local collapsed = windowObj.SidebarCollapsed
+        tween(tabContainer, {Size = UDim2.new(0, collapsed and 52 or 150, 1, -40)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(contentContainer, {
+            Size = UDim2.new(1, collapsed and -52 or -150, 1, -40),
+            Position = UDim2.new(0, collapsed and 52 or 150, 0, 40)
+        }, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(sideHandle, {Position = UDim2.new(0, collapsed and 52 or 150, 0.5, 0)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        -- flip the glyph at the midpoint so it changes while the rail is
+        -- moving, not before it starts
+        local wantIcon = Library:GetIcon(collapsed and "chevrons-right" or "chevrons-left")
+        task.delay(0.11, function()
+            if wantIcon and sideHandle.Parent then sideHandleIcon.Image = wantIcon end
+        end)
+        -- icon-only rail: keep the key glyph, drop the text that will not
+        -- fit in 52px. expanded goes back to the full chip
+        if keyHintBox then
+            if windowObj.KeyHintIcon then windowObj.KeyHintIcon.Visible = collapsed end
+            keyHintChip.Visible = not collapsed
+            if windowObj.KeyHintTail then windowObj.KeyHintTail.Visible = not collapsed end
+        end
+    end
+    track(sideHandle.MouseButton1Click:Connect(function()
+        windowObj.SidebarCollapsed = not windowObj.SidebarCollapsed
+        savedUi.Sidebar = windowObj.SidebarCollapsed
+        queueUiStateSave()
+        applySidebarState()
+        for _, ref in ipairs(windowObj.TabRefs) do
+            styleTabRef(ref)
+        end
+        for _, t in ipairs(windowObj.Tabs) do
+            windowObj.ApplyContentGrid(t)
+        end
+    end))
+    windowObj.ApplySidebarState = applySidebarState
+    windowObj.StyleTabRef = styleTabRef
+    windowObj.SideGrip = sideHandle
+    sideHandle.Visible = not windowObj.Minimized
+    applySidebarState()
 
     -- where tabs show up
     local contentArea = mk("Frame", {
@@ -4719,9 +4912,10 @@ function Library:CreateWindow(options)
         Visible = true
     })
     
-    -- little floating open btn, touch devices only (phone / tablet).
-    -- desktop users have the keybind, so theres no force-show option
-    if isMobile then
+    -- little floating open btn. built everywhere now, hidden by default
+    -- on desktop (the keybind covers it) so the island's Show FAB can
+    -- reveal it on PC too
+    do
         local fabWidth = FAB_W
         local fabHeight = FAB_H
 
@@ -4740,12 +4934,15 @@ function Library:CreateWindow(options)
             ScaleType = Enum.ScaleType.Fit,
             ImageTransparency = windowObj.UserOpacity,
             AutoButtonColor = false,
-            Visible = true,
+            -- touch devices see it by default; desktop starts hidden
+            Visible = isMobile,
             ClipsDescendants = false,
             BackgroundTransparency = windowObj.UserOpacity
         })
         -- rounded square
         mk("UICorner", {Parent = fab, CornerRadius = UDim.new(0, 14)})
+        -- exposed so the island can toggle it without reaching into scope
+        windowObj.Fab = fab
 
         -- outline, softened so the glyph does the shouting
         local fabStroke = mk("UIStroke", {
@@ -4886,7 +5083,7 @@ function Library:CreateWindow(options)
             local curViewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1920, 1080)
             local delta = input.Position - grabStart
             local w = math.clamp(grabSize.X + delta.X, 400, math.max(400, curViewport.X - 20))
-            local h = math.clamp(grabSize.Y + delta.Y, 260, math.max(260, curViewport.Y - 20))
+            local h = math.clamp(grabSize.Y + delta.Y, 260, math.max(260, curViewport.Y - TOPBAR - 20))
             canvasGroup.Size = UDim2.new(0, w, 0, h)
         end))
 
@@ -4972,7 +5169,7 @@ function Library:CreateWindow(options)
         ZIndex = 1
     })
     Theme:Register(tabBg, "BackgroundColor3", "Hover")
-    mk("UICorner", {Parent = tabBg, CornerRadius = UDim.new(0, 8)})
+    local tabBgCorner = mk("UICorner", {Parent = tabBg, CornerRadius = UDim.new(0, 8)})
 
     local row = mk("Frame", {
             Parent = tabBtn,
@@ -4980,7 +5177,7 @@ function Library:CreateWindow(options)
             BackgroundTransparency = 1,
             ZIndex = 2
         })
-        mk("UIListLayout", {
+        local rowLayout = mk("UIListLayout", {
             Parent = row,
             SortOrder = Enum.SortOrder.LayoutOrder,
             FillDirection = Enum.FillDirection.Horizontal,
@@ -4988,7 +5185,7 @@ function Library:CreateWindow(options)
             HorizontalAlignment = Enum.HorizontalAlignment.Left,
             Padding = UDim.new(0, 9)
         })
-        mk("UIPadding", {
+        local rowPad = mk("UIPadding", {
             Parent = row,
             -- 32px was for the old pill we removed, keep the row tight left
             PaddingLeft = UDim.new(0, 14),
@@ -5014,7 +5211,16 @@ function Library:CreateWindow(options)
             LayoutOrder = 2
         })
         Theme:Register(tabLabel, "TextColor3", "SubText")
-        mk("UICorner", {Parent = tabBtn, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = tabBtn, CornerRadius = UDim.new(0, 8)})
+        -- registered for the sidebar collapse: it needs the button, the
+        -- label, and the row's layout/padding to go icon-only cleanly
+        do
+            local tabRef = { Btn = tabBtn, Label = tabLabel, Pad = rowPad, RowLayout = rowLayout, Corner = tabBgCorner }
+            table.insert(windowObj.TabRefs, tabRef)
+            if windowObj.SidebarCollapsed and windowObj.StyleTabRef then
+                windowObj.StyleTabRef(tabRef)
+            end
+        end
 
         -- declare before the hover handlers so they capture this local instead
         -- of a nil global, otherwise MouseLeave always fades the active tab
@@ -5095,26 +5301,30 @@ function Library:CreateWindow(options)
         })
         Theme:Register(scroll, "BackgroundColor3", "Background")
         Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        Library._AddEdgeFade(scroll)
         local layout = mk("UIListLayout", {
                 Parent = scroll,
                 SortOrder = Enum.SortOrder.LayoutOrder,
                 Padding = UDim.new(0, 10),
                 HorizontalAlignment = Enum.HorizontalAlignment.Center
             })
-            mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 20)})
+            mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 20)})
             
             local sectionRefs = {}
             local function RefreshLayout()
+                -- width depends on host: full scroll row vs grid column
                 for _, sec in ipairs(sectionRefs) do
-                    sec.Frame.Size = UDim2.new(1, -20, 0, sec.Layout.AbsoluteContentSize.Y + 28)
+                    local w = sec.Frame.Parent == scroll and UDim2.new(1, -20) or UDim2.new(1, 0)
+                    sec.Frame.Size = UDim2.new(w.X.Scale, w.X.Offset, 0, sec.Layout.AbsoluteContentSize.Y + 28)
                 end
                 scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
             end
             tabObj.RefreshLayout = RefreshLayout
             
+            local separators = {}
             for i, secDef in ipairs(tabObj.SectionDefs) do
                 if i > 1 then
-                    addCardSeparator(scroll, (i - 1) * 2)
+                    table.insert(separators, addCardSeparator(scroll, (i - 1) * 2))
                 end
                 local secFrame = mk("Frame", {
                     Parent = scroll,
@@ -5123,7 +5333,7 @@ function Library:CreateWindow(options)
                     LayoutOrder = (i - 1) * 2 + 1
                 })
                 Theme:Register(secFrame, "BackgroundColor3", "Section")
-                mk("UICorner", {Parent = secFrame, CornerRadius = UDim.new(0, 6)})
+                mk("UICorner", {Parent = secFrame, CornerRadius = UDim.new(0, 12)})
                 Theme:Register(mk("UIStroke", {Parent = secFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
                 
                 local secLayout = mk("UIListLayout", {
@@ -5241,7 +5451,7 @@ function Library:CreateWindow(options)
                             Text = ""
                         })
                         Theme:Register(btn, "BackgroundColor3", "Container")
-                        mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 8)})
                         local stroke = mk("UIStroke", {Parent = btn, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
                         Theme:Register(stroke, "Color", "Border")
 
@@ -5577,7 +5787,7 @@ function Library:CreateWindow(options)
                             ClipsDescendants = false
                         })
                         Theme:Register(tooltip, "BackgroundColor3", "Container")
-                        mk("UICorner", {Parent = tooltip, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = tooltip, CornerRadius = UDim.new(0, 8)})
                         Theme:Register(mk("UIStroke", {Parent = tooltip, Thickness = 1, Color = Theme.Themes.Default.Accent, Transparency = 0.3}), "Color", "Accent")
                         local tooltipText = mk("TextLabel", {
                             Parent = tooltip,
@@ -5784,7 +5994,7 @@ function Library:CreateWindow(options)
                         })
                         Theme:Register(box, "BackgroundColor3", "Container")
                         Theme:Register(box, "TextColor3", "SubText")
-                        mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 8)})
                         local boxStroke = mk("UIStroke", {Parent = box, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
                         Theme:Register(boxStroke, "Color", "Border")
                         
@@ -5812,8 +6022,9 @@ function Library:CreateWindow(options)
                             CanvasSize = UDim2.new(0, 0, 0, #dpItems * (optHeight + 2))
                         })
                         Theme:Register(listFrame, "BackgroundColor3", "Background")
+                        Library._AddEdgeFade(listFrame)
                         Theme:Register(listFrame, "ScrollBarImageColor3", "Accent")
-                        mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 8)})
                         Theme:Register(mk("UIStroke", {Parent = listFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
                         mk("UIPadding", {
                             Parent = listFrame,
@@ -6022,7 +6233,7 @@ function Library:CreateWindow(options)
                         end
                         paintPlaceholder()
                         table.insert(toggleRefresh, paintPlaceholder)
-                        mk("UICorner", {Parent = inp, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = inp, CornerRadius = UDim.new(0, 8)})
                         mk("UIPadding", {Parent = inp, PaddingLeft = UDim.new(0, 11), PaddingRight = UDim.new(0, 8)})
                         local inpStroke = mk("UIStroke", {Parent = inp, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
                         Theme:Register(inpStroke, "Color", "Border")
@@ -6099,7 +6310,7 @@ function Library:CreateWindow(options)
                         })
                         Theme:Register(box, "BackgroundColor3", "Hover")
                         Theme:Register(box, "TextColor3", "Text")
-                        mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 6)})
+                        mk("UICorner", {Parent = box, CornerRadius = UDim.new(0, 8)})
                         local boxStroke = mk("UIStroke", {Parent = box, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.35})
                         Theme:Register(boxStroke, "Color", "Border")
 
@@ -6167,14 +6378,53 @@ function Library:CreateWindow(options)
                 end
                 
                 secFrame.Size = UDim2.new(1, -20, 0, secLayout.AbsoluteContentSize.Y + 28)
-                table.insert(sectionRefs, {Frame = secFrame, Layout = secLayout})
+                table.insert(sectionRefs, {Frame = secFrame, Layout = secLayout, Order = secFrame.LayoutOrder})
             end
             
             scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
-            
+            -- the canvas must follow the layout: collapsing the sidebar
+            -- reflows sections into two columns and changes total height
+            track(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+                scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
+            end))
+
             tabObj.ContentRoot = canvasGroup
             tabObj.ContentLayout = layout
+            tabObj.ContentScroll = scroll
             tabObj.SectionRefs = sectionRefs
+            tabObj.Separators = separators
+            -- two-column host for the collapsed rail: two auto-height
+            -- columns, odd sections left, even right
+            tabObj.GridFrame = mk("Frame", {
+                Parent = scroll,
+                Size = UDim2.new(1, 0, 0, 0),
+                BackgroundTransparency = 1,
+                LayoutOrder = 2,
+                Visible = false,
+                AutomaticSize = Enum.AutomaticSize.Y,
+            })
+            tabObj.GridCols = {}
+            for ci = 1, 2 do
+                local col = mk("Frame", {
+                    Parent = tabObj.GridFrame,
+                    -- edge margins match a single card (10px each side):
+                    -- left col at 10, right col at half + gutter/2,
+                    -- each (half - 15) wide so the outer edges line up
+                    Position = ci == 1 and UDim2.new(0, 10, 0, 0) or UDim2.new(0.5, 5, 0, 0),
+                    Size = UDim2.new(0.5, -15, 0, 0),
+                    BackgroundTransparency = 1,
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                })
+                mk("UIListLayout", {
+                    Parent = col,
+                    SortOrder = Enum.SortOrder.LayoutOrder,
+                    Padding = UDim.new(0, 10),
+                })
+                tabObj.GridCols[ci] = col
+            end
+            if windowObj.SidebarCollapsed and windowObj.ApplyContentGrid then
+                windowObj.ApplyContentGrid(tabObj)
+            end
         end
         
         -- sections just save what to build, tab builds on first click
@@ -6344,6 +6594,9 @@ function Library:CreateWindow(options)
         -- switching tabs
         local function SelectTab()
             if windowObj.switching then return end
+            -- search palette owns the screen while open (jumpTo closes
+            -- it first, so its own navigation still works)
+            if windowObj.SearchOpen then return end
             if windowObj.CurrentTab == tabObj then return end
 
             windowObj.switching = true
@@ -6504,6 +6757,7 @@ if tabObj.Background then
         })
         Theme:Register(scroll, "BackgroundColor3", "Background")
         Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        Library._AddEdgeFade(scroll)
         local layout = mk("UIListLayout", {
             Parent = scroll,
             SortOrder = Enum.SortOrder.LayoutOrder,
@@ -6626,7 +6880,7 @@ if tabObj.Background then
             FillDirection = Enum.FillDirection.Horizontal,
             HorizontalAlignment = Enum.HorizontalAlignment.Left,
             VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 6)
+            Padding = UDim.new(0, 8)
         })
         local function makeChip(text, order)
             local chip = mk("Frame", {
@@ -6637,7 +6891,7 @@ if tabObj.Background then
                 LayoutOrder = order
             })
             Theme:Register(chip, "BackgroundColor3", "Container")
-            mk("UICorner", {Parent = chip, CornerRadius = UDim.new(0, 6)})
+            mk("UICorner", {Parent = chip, CornerRadius = UDim.new(0, 8)})
             mk("UIPadding", {Parent = chip, PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
             local lbl = mk("TextLabel", {
                 Parent = chip,
@@ -6665,9 +6919,6 @@ if tabObj.Background then
         })
         Theme:Register(welcomeDivider, "BackgroundColor3", "Border")
 
-
-        addCardSeparator(scroll, 2)
-        addCardSeparator(scroll, 4)
 
         -- script info card, header sits beside its icon instead of above it
         local infoFrame = mk("Frame", {
@@ -6746,18 +6997,388 @@ if tabObj.Background then
         scriptInfoBox.LayoutOrder = 3
         Theme:Register(scriptInfoBox, "BackgroundColor3", "Container")
         Theme:Register(scriptInfoBox, "TextColor3", "SubText")
-        mk("UICorner", {Parent = scriptInfoBox, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = scriptInfoBox, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = scriptInfoBox, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         mk("UIPadding", {Parent = scriptInfoBox, PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
 
         windowObj.infoBox = scriptInfoBox
+        -- hidden, not removed: scripts still write to windowObj.infoBox
+        -- (the card just stays out of the home view)
+        infoFrame.Visible = false
+
+        -- current game card: place icon, name and creator. fixed height,
+        -- icon resolves in the background through the executor's asset
+        -- bridge so a missing writefile/getcustomasset just keeps the
+        -- placeholder instead of breaking anything
+        local gameFrame = mk("Frame", {
+            Parent = scroll,
+            Size = UDim2.new(1, -20, 0, 74),
+            BackgroundTransparency = 0,
+            LayoutOrder = 2
+        })
+        Theme:Register(gameFrame, "BackgroundColor3", "Section")
+        mk("UICorner", {Parent = gameFrame, CornerRadius = UDim.new(0, 12)})
+        Theme:Register(mk("UIStroke", {Parent = gameFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+        local gameIcon = mk("ImageLabel", {
+            Parent = gameFrame,
+            Position = UDim2.new(0, 14, 0.5, -22),
+            Size = UDim2.new(0, 44, 0, 44),
+            BackgroundColor3 = Theme.Themes.Default.Container,
+            Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+        })
+        Theme:Register(gameIcon, "BackgroundColor3", "Container")
+        mk("UICorner", {Parent = gameIcon, CornerRadius = UDim.new(0, 10)})
+        Theme:Register(mk("UIStroke", {Parent = gameIcon, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.4}), "Color", "Border")
+        local gameNameLbl = mk("TextLabel", {
+            Parent = gameFrame,
+            Position = UDim2.new(0, 70, 0, 16),
+            Size = UDim2.new(1, -180, 0, 20),
+            BackgroundTransparency = 1,
+            Text = game.Name,
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(gameNameLbl, "TextColor3", "Text")
+        local makerLbl = mk("TextLabel", {
+            Parent = gameFrame,
+            Position = UDim2.new(0, 70, 0, 38),
+            Size = UDim2.new(1, -180, 0, 16),
+            BackgroundTransparency = 1,
+            Text = "by ...",
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd
+        })
+        Theme:Register(makerLbl, "TextColor3", "SubText")
+        local placeChip = mk("Frame", {
+            Parent = gameFrame,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -14, 0, 14),
+            Size = UDim2.new(0, 0, 0, 20),
+            AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundColor3 = Theme.Themes.Default.Container
+        })
+        Theme:Register(placeChip, "BackgroundColor3", "Container")
+        mk("UICorner", {Parent = placeChip, CornerRadius = UDim.new(1, 0)})
+        mk("UIPadding", {Parent = placeChip, PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
+        Theme:Register(mk("TextLabel", {
+            Parent = placeChip,
+            Size = UDim2.new(0, 0, 1, 0),
+            AutomaticSize = Enum.AutomaticSize.X,
+            BackgroundTransparency = 1,
+            Text = "place " .. tostring(game.PlaceId),
+            Font = Enum.Font.Code,
+            TextSize = 10
+        }), "TextColor3", "SubText")
+        -- live server population, refreshed with the stats loop below
+        local playerLbl = mk("TextLabel", {
+            Parent = gameFrame,
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -14, 0, 40),
+            Size = UDim2.new(0, 120, 0, 14),
+            BackgroundTransparency = 1,
+            Text = #Players:GetPlayers() .. "/" .. Players.MaxPlayers .. " players",
+            Font = Enum.Font.Code,
+            TextSize = 10,
+            TextXAlignment = Enum.TextXAlignment.Right
+        })
+        Theme:Register(playerLbl, "TextColor3", "SubText")
+        task.spawn(function()
+            local info = nil
+            pcall(function()
+                info = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId, Enum.InfoType.Asset)
+            end)
+            if info then
+                if gameNameLbl.Parent then gameNameLbl.Text = info.Name end
+                if makerLbl.Parent and info.Creator then makerLbl.Text = "by " .. info.Creator.Name end
+            end
+            -- the place's own icon asset id renders natively like any
+            -- decal (no download, no asset bridge). rbxthumb only as
+            -- a backup for places without one
+            pcall(function()
+                if info and info.IconImageAssetId and info.IconImageAssetId > 0 then
+                    gameIcon.Image = "rbxassetid://" .. tostring(info.IconImageAssetId)
+                elseif gameIcon.Parent then
+                    gameIcon.Image = "rbxthumb://type=GameIcon&id=" .. game.PlaceId .. "&w=512&h=512"
+                end
+            end)
+            pcall(function()
+                if not (writefile and getcustomasset and game.HttpGet) then return end
+                local raw = game.HttpGet("https://thumbnails.roblox.com/v1/places/gameicons?placeIds=" .. game.PlaceId .. "&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false")
+                local data = HttpService:JSONDecode(raw)
+                local entry = data and data.data and data.data[1]
+                local url = entry and entry.imageUrl
+                if not url then return end
+                local imgData = game:HttpGet(url)
+                if type(imgData) ~= "string" or #imgData < 1000 then return end
+                local path = "RUIGameIcon.png"
+                writefile(path, imgData)
+                local asset = getcustomasset(path)
+                if asset and gameIcon.Parent then gameIcon.Image = asset end
+            end)
+        end)
+
+        -- live stats card: fps, ping, connection and memory, refreshed
+        -- a couple of times a second, fps averaged over half-second windows
+        local statsFrame = mk("Frame", {
+            Parent = scroll,
+            Size = UDim2.new(1, -20, 0, 0),
+            BackgroundTransparency = 0,
+            LayoutOrder = 3
+        })
+        Theme:Register(statsFrame, "BackgroundColor3", "Section")
+        mk("UICorner", {Parent = statsFrame, CornerRadius = UDim.new(0, 12)})
+        Theme:Register(mk("UIStroke", {Parent = statsFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+        local statsLayout = mk("UIListLayout", {
+            Parent = statsFrame,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 10)
+        })
+        mk("UIPadding", {
+            Parent = statsFrame,
+            PaddingTop = UDim.new(0, 14),
+            PaddingBottom = UDim.new(0, 14),
+            PaddingLeft = UDim.new(0, 14),
+            PaddingRight = UDim.new(0, 14)
+        })
+        local statsHeader = mk("Frame", {
+            Parent = statsFrame,
+            Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1,
+            LayoutOrder = 1
+        })
+        mk("UIListLayout", {
+            Parent = statsHeader,
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 8)
+        })
+        mkIcon("activity", statsHeader, 14, "Accent", {LayoutOrder = 1, ImageTransparency = 0.1})
+        Theme:Register(mk("TextLabel", {
+            Parent = statsHeader,
+            Size = UDim2.new(1, -22, 1, 0),
+            BackgroundTransparency = 1,
+            Text = "Live Stats",
+            Font = Enum.Font.GothamBold,
+            TextSize = 14,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            LayoutOrder = 2
+        }), "TextColor3", "Text")
+        -- live stats: 2x2 tiles. caption row (icon + label), value row
+        -- (big number, quiet unit). hairline stroke, tighter rhythm
+        local statGrid = mk("Frame", {
+            Parent = statsFrame,
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder = 2
+        })
+        mk("UIGridLayout", {
+            Parent = statGrid,
+            CellSize = UDim2.new(0.5, -4, 0, 54),
+            CellPadding = UDim2.new(0, 8, 0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder
+        })
+        local function statTile(iconName, caption, order)
+            local tile = mk("Frame", {
+                Parent = statGrid,
+                BackgroundColor3 = Theme.Themes.Default.Container,
+                LayoutOrder = order
+            })
+            Theme:Register(tile, "BackgroundColor3", "Container")
+            mk("UICorner", {Parent = tile, CornerRadius = UDim.new(0, 8)})
+            Theme:Register(mk("UIStroke", {Parent = tile, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.65}), "Color", "Border")
+            mkIcon(iconName, tile, 11, "SubText", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                Position = UDim2.new(0, 10, 0, 15),
+                ImageTransparency = 0.15
+            })
+            Theme:Register(mk("TextLabel", {
+                Parent = tile,
+                Position = UDim2.new(0, 26, 0, 8),
+                Size = UDim2.new(1, -32, 0, 14),
+                BackgroundTransparency = 1,
+                Text = caption,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 10,
+                TextXAlignment = Enum.TextXAlignment.Left
+            }), "TextColor3", "SubText")
+            local valRow = mk("Frame", {
+                Parent = tile,
+                Position = UDim2.new(0, 10, 0, 28),
+                Size = UDim2.new(1, -20, 0, 20),
+                BackgroundTransparency = 1
+            })
+            mk("UIListLayout", {
+                Parent = valRow,
+                FillDirection = Enum.FillDirection.Horizontal,
+                VerticalAlignment = Enum.VerticalAlignment.Bottom,
+                Padding = UDim.new(0, 3)
+            })
+            local val = mk("TextLabel", {
+                Parent = valRow,
+                Size = UDim2.new(0, 0, 1, 0),
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1,
+                Text = "--",
+                Font = Enum.Font.GothamBold,
+                TextSize = 16
+            })
+            Theme:Register(val, "TextColor3", "Text")
+            local unit = mk("TextLabel", {
+                Parent = valRow,
+                Size = UDim2.new(0, 0, 1, 0),
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundTransparency = 1,
+                Text = "",
+                Font = Enum.Font.GothamMedium,
+                TextSize = 9,
+                TextYAlignment = Enum.TextYAlignment.Bottom
+            })
+            Theme:Register(unit, "TextColor3", "SubText")
+            return val, unit
+        end
+        local fpsVal = statTile("zap", "FPS", 1)
+        local pingVal, pingUnit = statTile("clock", "Ping", 2)
+        local upVal = statTile("timer", "Uptime", 3)
+        local memVal, memUnit = statTile("server", "Memory", 4)
+        pingUnit.Text = "ms"
+        memUnit.Text = "MB"
+
+        -- values stay plain text colour; the numbers are the message
+        local frameCount, frameAcc = 0, 0
+        track(RunService.RenderStepped:Connect(function(dt)
+            frameCount = frameCount + 1
+            frameAcc = frameAcc + dt
+            if frameAcc >= 0.5 then
+                fpsVal.Text = tostring(math.floor(frameCount / frameAcc + 0.5))
+                frameCount, frameAcc = 0, 0
+            end
+        end))
+        task.spawn(function()
+            while canvasGroup.Parent do
+                local ping = 0
+                pcall(function()
+                    ping = tonumber(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) or 0
+                end)
+                pingVal.Text = ping > 0 and string.format("%d", math.floor(ping + 0.5)) or "--"
+                local up = math.floor(os.clock() - windowObj.StartClock)
+                upVal.Text = string.format("%d:%02d", math.floor(up / 60), up % 60)
+                local mem = nil
+                pcall(function()
+                    mem = game:GetService("Stats"):GetTotalMemoryUsageMb()
+                end)
+                memVal.Text = mem and string.format("%d", math.floor(mem)) or "--"
+                task.wait(1)
+            end
+        end)
+
+        -- executor / environment card
+        local execFrame = mk("Frame", {
+            Parent = scroll,
+            Size = UDim2.new(1, -20, 0, 0),
+            BackgroundTransparency = 0,
+            LayoutOrder = 4
+        })
+        Theme:Register(execFrame, "BackgroundColor3", "Section")
+        mk("UICorner", {Parent = execFrame, CornerRadius = UDim.new(0, 12)})
+        Theme:Register(mk("UIStroke", {Parent = execFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
+        local execLayout = mk("UIListLayout", {
+            Parent = execFrame,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 8)
+        })
+        mk("UIPadding", {
+            Parent = execFrame,
+            PaddingTop = UDim.new(0, 14),
+            PaddingBottom = UDim.new(0, 14),
+            PaddingLeft = UDim.new(0, 14),
+            PaddingRight = UDim.new(0, 14)
+        })
+        local execHeader = mk("Frame", {
+            Parent = execFrame,
+            Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1,
+            LayoutOrder = 1
+        })
+        mk("UIListLayout", {
+            Parent = execHeader,
+            FillDirection = Enum.FillDirection.Horizontal,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 8)
+        })
+        mkIcon("keyboard", execHeader, 14, "Accent", {LayoutOrder = 1, ImageTransparency = 0.1})
+        Theme:Register(mk("TextLabel", {
+            Parent = execHeader,
+            Size = UDim2.new(1, -22, 1, 0),
+            BackgroundTransparency = 1,
+            Text = "Environment",
+            Font = Enum.Font.GothamBold,
+            TextSize = 14,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            LayoutOrder = 2
+        }), "TextColor3", "Text")
+        local function infoRow(label, value, order)
+            local row = mk("Frame", {
+                Parent = execFrame,
+                Size = UDim2.new(1, 0, 0, 18),
+                BackgroundTransparency = 1,
+                LayoutOrder = order
+            })
+            Theme:Register(mk("TextLabel", {
+                Parent = row,
+                Size = UDim2.new(0.45, 0, 1, 0),
+                BackgroundTransparency = 1,
+                Text = label,
+                Font = Enum.Font.GothamMedium,
+                TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Left
+            }), "TextColor3", "SubText")
+            Theme:Register(mk("TextLabel", {
+                Parent = row,
+                AnchorPoint = Vector2.new(1, 0),
+                Position = UDim2.new(1, 0, 0, 0),
+                Size = UDim2.new(0.55, 0, 1, 0),
+                BackgroundTransparency = 1,
+                Text = value,
+                Font = Enum.Font.Code,
+                TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            }), "TextColor3", "Text")
+        end
+        local execName, execVer = "Unknown", ""
+        pcall(function()
+            local okE, n, v = pcall(identifyexecutor)
+            if okE and type(n) == "string" and n ~= "" then
+                execName = n
+                if type(v) == "string" then execVer = v end
+            end
+        end)
+        infoRow("Executor", execName .. (execVer ~= "" and (" " .. execVer) or ""), 2)
+        infoRow("Platform", isConsole and "Console" or (isMobile and "Mobile" or "PC"), 3)
 
         local function RefreshHomeLayout()
             welcomeFrame.Size = UDim2.new(1, -20, 0, welcomeLayout.AbsoluteContentSize.Y + 36)
             infoFrame.Size = UDim2.new(1, -20, 0, infoLayout.AbsoluteContentSize.Y + 28)
+            statsFrame.Size = UDim2.new(1, -20, 0, statsLayout.AbsoluteContentSize.Y + 28)
+            execFrame.Size = UDim2.new(1, -20, 0, execLayout.AbsoluteContentSize.Y + 28)
             scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 20)
         end
         tabObj.RefreshLayout = RefreshHomeLayout
+        track(statsLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            if tabObj and tabObj.RefreshLayout then
+                task.defer(tabObj.RefreshLayout)
+            end
+        end))
+        track(execLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            if tabObj and tabObj.RefreshLayout then
+                task.defer(tabObj.RefreshLayout)
+            end
+        end))
         track(scriptInfoBox:GetPropertyChangedSignal("Size"):Connect(function()
             if tabObj and tabObj.RefreshLayout then
                 task.defer(tabObj.RefreshLayout)
@@ -6880,7 +7501,7 @@ if tabObj.Background then
         mk("UIListLayout", {
             Parent = contactFrame,
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding = UDim.new(0, 6)
+            Padding = UDim.new(0, 8)
         })
         local function addContact(iconName, label, value, order, copyValue)
             local row = mk("Frame", {
@@ -7130,6 +7751,7 @@ if tabObj.Background then
         })
         Theme:Register(scroll, "BackgroundColor3", "Background")
         Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        Library._AddEdgeFade(scroll)
         local layout = mk("UIListLayout", {
             Parent = scroll,
             SortOrder = Enum.SortOrder.LayoutOrder,
@@ -7345,6 +7967,7 @@ if tabObj.Background then
             })
             Theme:Register(scroll, "BackgroundColor3", "Background")
             Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        Library._AddEdgeFade(scroll)
         
         local layout = mk("UIListLayout", {
             Parent = scroll,
@@ -7352,7 +7975,7 @@ if tabObj.Background then
             Padding = UDim.new(0, 10),
             HorizontalAlignment = Enum.HorizontalAlignment.Center
         })
-        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 20)})
+        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 20)})
         
         local curFrame = mk("Frame", {
             Parent = scroll,
@@ -7360,7 +7983,7 @@ if tabObj.Background then
             BackgroundTransparency = 0
         })
         Theme:Register(curFrame, "BackgroundColor3", "Section")
-        mk("UICorner", {Parent = curFrame, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = curFrame, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = curFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         
         local curLayout = mk("UIListLayout", {
@@ -7415,7 +8038,7 @@ if tabObj.Background then
             BackgroundTransparency = 0
         })
         Theme:Register(browserFrame, "BackgroundColor3", "Section")
-        mk("UICorner", {Parent = browserFrame, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = browserFrame, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = browserFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         
         local browserLayout = mk("UIListLayout", {
@@ -7452,7 +8075,7 @@ if tabObj.Background then
             BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0
         })
         Theme:Register(searchFrame, "BackgroundColor3", "Container")
-        mk("UICorner", {Parent = searchFrame, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = searchFrame, CornerRadius = UDim.new(0, 8)})
         local searchStroke = mk("UIStroke", {Parent = searchFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
         Theme:Register(searchStroke, "Color", "Border")
         mkIcon("search", searchFrame, 13, "SubText", {
@@ -7482,7 +8105,7 @@ if tabObj.Background then
                 BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = order
             })
             Theme:Register(b, "BackgroundColor3", "Container")
-            mk("UICorner", {Parent = b, CornerRadius = UDim.new(0, 6)})
+            mk("UICorner", {Parent = b, CornerRadius = UDim.new(0, 8)})
             local row = mk("Frame", {Parent = b, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1})
             mk("UIListLayout", {
                 Parent = row, SortOrder = Enum.SortOrder.LayoutOrder,
@@ -7567,7 +8190,7 @@ if tabObj.Background then
             BorderSizePixel = 0, Text = "", AutoButtonColor = false
         })
         Theme:Register(sortDropdown, "BackgroundColor3", "Container")
-        mk("UICorner", {Parent = sortDropdown, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = sortDropdown, CornerRadius = UDim.new(0, 8)})
         local sortRowInner = mk("Frame", {Parent = sortDropdown, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1})
         mk("UIListLayout", {
             Parent = sortRowInner, SortOrder = Enum.SortOrder.LayoutOrder,
@@ -7592,13 +8215,13 @@ if tabObj.Background then
             BorderSizePixel = 0, Text = "", AutoButtonColor = false
         })
         Theme:Register(refreshBtn, "BackgroundColor3", "Container")
-        mk("UICorner", {Parent = refreshBtn, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = refreshBtn, CornerRadius = UDim.new(0, 8)})
         local refreshRow = mk("Frame", {Parent = refreshBtn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1})
         mk("UIListLayout", {
             Parent = refreshRow, SortOrder = Enum.SortOrder.LayoutOrder,
             FillDirection = Enum.FillDirection.Horizontal,
             VerticalAlignment = Enum.VerticalAlignment.Center,
-            HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6)
+            HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8)
         })
         mkIcon("refresh-cw", refreshRow, 13, "Text", {LayoutOrder = 1, ImageTransparency = 0.1})
         local refreshLabel = mk("TextLabel", {
@@ -7617,7 +8240,8 @@ if tabObj.Background then
         })
         Theme:Register(serverListFrame, "BackgroundColor3", "Background")
         Theme:Register(serverListFrame, "ScrollBarImageColor3", "Accent")
-        mk("UICorner", {Parent = serverListFrame, CornerRadius = UDim.new(0, 6)})
+        Library._AddEdgeFade(serverListFrame)
+        mk("UICorner", {Parent = serverListFrame, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = serverListFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         mk("UIPadding", {Parent = serverListFrame, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)})
 
@@ -7688,7 +8312,7 @@ if tabObj.Background then
                     -- remember the id so searching can filter without re-fetching
                     entry:SetAttribute("ServerId", sid)
                     Theme:Register(entry, "BackgroundColor3", "Container")
-                    mk("UICorner", {Parent = entry, CornerRadius = UDim.new(0, 6)})
+                    mk("UICorner", {Parent = entry, CornerRadius = UDim.new(0, 8)})
 
                     if isCurrent then
                         Theme:Register(mk("UIStroke", {Parent = entry, Thickness = 1, Color = Theme.Themes.Default.Accent, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}), "Color", "Accent")
@@ -7852,6 +8476,7 @@ if tabObj.Background then
         })
         Theme:Register(scroll, "BackgroundColor3", "Background")
         Theme:Register(scroll, "ScrollBarImageColor3", "Accent")
+        Library._AddEdgeFade(scroll)
 
         local layout = mk("UIListLayout", {
             Parent = scroll,
@@ -7859,7 +8484,7 @@ if tabObj.Background then
             Padding = UDim.new(0, 8),
             HorizontalAlignment = Enum.HorizontalAlignment.Center
         })
-        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 20)})
+        mk("UIPadding", {Parent = scroll, PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 20)})
 
         -- same card surface the servers tab uses. header children are placed by
         -- hand, a list layout there would undo the right hand controls
@@ -7871,7 +8496,7 @@ if tabObj.Background then
                 LayoutOrder = order
             })
             Theme:Register(card, "BackgroundColor3", "Section")
-            mk("UICorner", {Parent = card, CornerRadius = UDim.new(0, 6)})
+            mk("UICorner", {Parent = card, CornerRadius = UDim.new(0, 8)})
             Theme:Register(mk("UIStroke", {Parent = card, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
 
             local cardLayout = mk("UIListLayout", {
@@ -7900,7 +8525,7 @@ if tabObj.Background then
 
         -- neutral surface, colour only in the glyph, same rule as the sections
         local function dressButton(btn, text, iconName, tint, iconSize)
-            mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 6)})
+            mk("UICorner", {Parent = btn, CornerRadius = UDim.new(0, 8)})
             local stroke = mk("UIStroke", {Parent = btn, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
             Theme:Register(stroke, "Color", "Border")
             local row = mk("Frame", {Parent = btn, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1})
@@ -7908,7 +8533,7 @@ if tabObj.Background then
                 Parent = row, SortOrder = Enum.SortOrder.LayoutOrder,
                 FillDirection = Enum.FillDirection.Horizontal,
                 VerticalAlignment = Enum.VerticalAlignment.Center,
-                HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6)
+                HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 8)
             })
             if iconName then
                 local icon = mkIcon(iconName, row, iconSize or 13, "Text", {LayoutOrder = 1, ImageTransparency = 0.1})
@@ -7976,7 +8601,7 @@ if tabObj.Background then
             BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0, LayoutOrder = 3
         })
         Theme:Register(nameFrame, "BackgroundColor3", "Container")
-        mk("UICorner", {Parent = nameFrame, CornerRadius = UDim.new(0, 6)})
+        mk("UICorner", {Parent = nameFrame, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = nameFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         mkIcon("file-text", nameFrame, 13, "SubText", {Position = UDim2.new(0, 10, 0.5, -7), ImageTransparency = 0.15})
         local nameBox = mk("TextBox", {
@@ -8043,7 +8668,8 @@ if tabObj.Background then
         })
         Theme:Register(listFrame, "BackgroundColor3", "Background")
         Theme:Register(listFrame, "ScrollBarImageColor3", "Accent")
-        mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 6)})
+        Library._AddEdgeFade(listFrame)
+        mk("UICorner", {Parent = listFrame, CornerRadius = UDim.new(0, 8)})
         Theme:Register(mk("UIStroke", {Parent = listFrame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5}), "Color", "Border")
         mk("UIPadding", {Parent = listFrame, PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4)})
         local ROW_H, ROW_GAP = 36, 4
@@ -8070,7 +8696,7 @@ if tabObj.Background then
         })
         mk("UIListLayout", {
             Parent = actRow, SortOrder = Enum.SortOrder.LayoutOrder,
-            FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)
+            FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)
         })
         local function actionSlot(order, text, iconName, tint)
             local btn = mk("TextButton", {
@@ -8280,7 +8906,7 @@ if tabObj.Background then
                     BackgroundColor3 = Theme.Themes.Default.Container, BorderSizePixel = 0,
                     Text = "", AutoButtonColor = false, LayoutOrder = i
                 })
-                mk("UICorner", {Parent = row, CornerRadius = UDim.new(0, 6)})
+                mk("UICorner", {Parent = row, CornerRadius = UDim.new(0, 8)})
                 -- accent rail on the selected row, same colour the sliders use
                 local rail = mk("Frame", {
                     Parent = row, Position = UDim2.new(0, 6, 0.5, -8), Size = UDim2.new(0, 3, 0, 16),
@@ -8587,7 +9213,7 @@ if tabObj.Background then
             FillDirection = Enum.FillDirection.Horizontal,
             VerticalAlignment = Enum.VerticalAlignment.Center,
             HorizontalAlignment = Enum.HorizontalAlignment.Center,
-            Padding = UDim.new(0, 6)
+            Padding = UDim.new(0, 8)
         })
         mk("UIPadding", {
             Parent = discordRow,
@@ -8655,7 +9281,7 @@ if tabObj.Background then
             BorderSizePixel = 0
         })
         Theme:Register(boxShell, "BackgroundColor3", "Container")
-        mk("UICorner", { Parent = boxShell, CornerRadius = UDim.new(0, 6) })
+        mk("UICorner", { Parent = boxShell, CornerRadius = UDim.new(0, 8) })
         local boxStroke = mk("UIStroke", { Parent = boxShell, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5 })
         Theme:Register(boxStroke, "Color", "Border")
         mk("UIPadding", {
@@ -8921,7 +9547,7 @@ if tabObj.Background then
                     AutoButtonColor = false,
                     LayoutOrder = i
                 })
-                mk("UICorner", { Parent = row, CornerRadius = UDim.new(0, 6) })
+                mk("UICorner", { Parent = row, CornerRadius = UDim.new(0, 8) })
                 Theme:Register(row, "TextColor3", "SubText")
                 track(row.MouseEnter:Connect(function()
                     row.TextColor3 = Theme.Themes.Default.Text
@@ -9105,6 +9731,395 @@ if tabObj.Background then
     local homeTab = windowObj:CreateTab("Home", 1, BuildHomeTab, "home")
     local serversTab = windowObj:CreateTab("Servers", 100, BuildServersTab, "server")
 
+    -- dynamic island: small floating watermark at the top of the screen.
+    -- collapsed it is the mark + name + fps; hover or click expands it into
+    -- a compact live stats card. toggle in Settings > General, persisted
+    -- in RUI/ui.cfg. kept deliberately small so it never eats the view
+    local islandUi = { on = savedUi.Island ~= false, expanded = false, pinned = false, hover = false, start = os.clock(), fpsFrames = 0, fpsAcc = 0 }
+    -- own ScreenGui that ignores the topbar inset: y=0 is the real screen
+    -- top. the main gui keeps its inset so the window position is untouched
+    islandUi.Gui = mk("ScreenGui", {
+        Name = "RUI_Island",
+        Parent = GetHui(),
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = RUI_ORDER_BASE + 300,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    ProtectGui(islandUi.Gui)
+    track(islandUi.Gui)
+    -- TextButton, not Frame: the engine draws the hand cursor on hover
+    -- for free. AutoButtonColor off so it keeps our own styling
+    islandUi.Frame = mk("TextButton", {
+        Parent = islandUi.Gui,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 6),
+        Size = UDim2.new(0, 150, 0, 26),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 500,
+        Visible = islandUi.on,
+    })
+    Theme:Register(islandUi.Frame, "BackgroundColor3", "Section")
+    -- explicit offset radius, not (1,0): a relative corner tracks the
+    -- height, so the growing pill ballooned into a capsule before the
+    -- squircle kicked in. fixed radius morphs directly instead
+    local islandCorner = mk("UICorner", {Parent = islandUi.Frame, CornerRadius = UDim.new(0, 13)})
+    local islandStroke = mk("UIStroke", {Parent = islandUi.Frame, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.35})
+    Theme:Register(islandStroke, "Color", "Border")
+    local islandRow = mk("Frame", {
+        Parent = islandUi.Frame,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -20, 0, 26),
+        BackgroundTransparency = 1,
+        ZIndex = 501,
+    })
+    -- left group (mark + name) and right group (fps): always opposite ends
+    -- hugs its content: width never changes with the pill, so the title
+    -- cannot re-layout (shrink/expand) during the transition
+    local islandLeft = mk("Frame", {
+        Parent = islandRow,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+    })
+    mk("UIListLayout", {
+        Parent = islandLeft,
+        FillDirection = Enum.FillDirection.Horizontal,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 8),
+    })
+    local islandMark = mk("ImageLabel", {
+        Parent = islandLeft,
+        Size = UDim2.new(0, 22, 0, 22),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://135129405125661",
+        ScaleType = Enum.ScaleType.Fit,
+        LayoutOrder = 1,
+    })
+    Theme:Register(mk("TextLabel", {
+        Parent = islandLeft,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Text = "FinWare Hub",
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        LayoutOrder = 2,
+    }), "TextColor3", "Text")
+    islandUi.Fps = mk("TextLabel", {
+        Parent = islandRow,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, 0, 0.5, 0),
+        Size = UDim2.new(0, 34, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "--",
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Right,
+    })
+    Theme:Register(islandUi.Fps, "TextColor3", "Accent")
+    islandUi.Details = mk("CanvasGroup", {
+        Parent = islandUi.Frame,
+        Position = UDim2.new(0, 12, 0, 30),
+        Size = UDim2.new(1, -24, 0, 132),
+        BackgroundTransparency = 1,
+        GroupTransparency = 1,
+        ZIndex = 501,
+    })
+    -- identity row: avatar, display name, handle + executor, uptime chip
+    islandUi.ExecName = "Executor"
+    pcall(function()
+        local okE, n = pcall(identifyexecutor)
+        if okE and type(n) == "string" and n ~= "" then islandUi.ExecName = n end
+    end)
+    islandUi.Avatar = mk("ImageLabel", {
+        Parent = islandUi.Details,
+        Size = UDim2.new(0, 26, 0, 26),
+        BackgroundTransparency = 1,
+        Image = "rbxasset://textures/ui/GuiImagePlaceholder.png",
+    })
+    mk("UICorner", {Parent = islandUi.Avatar, CornerRadius = UDim.new(1, 0)})
+    task.spawn(function()
+        local ok, content = pcall(function()
+            return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+        end)
+        if ok and content and islandUi.Avatar.Parent then islandUi.Avatar.Image = content end
+    end)
+    Theme:Register(mk("TextLabel", {
+        Parent = islandUi.Details,
+        Position = UDim2.new(0, 34, 0, 0),
+        Size = UDim2.new(1, -100, 0, 14),
+        BackgroundTransparency = 1,
+        Text = LocalPlayer.DisplayName,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }), "TextColor3", "Text")
+    Theme:Register(mk("TextLabel", {
+        Parent = islandUi.Details,
+        Position = UDim2.new(0, 34, 0, 13),
+        Size = UDim2.new(1, -100, 0, 12),
+        BackgroundTransparency = 1,
+        Text = "@" .. LocalPlayer.Name .. " · " .. islandUi.ExecName,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 9,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }), "TextColor3", "SubText")
+    islandUi.UpChip = mk("Frame", {
+        Parent = islandUi.Details,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 0, 0, 0),
+        Size = UDim2.new(0, 0, 0, 20),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundColor3 = Theme.Themes.Default.Container,
+    })
+    Theme:Register(islandUi.UpChip, "BackgroundColor3", "Container")
+    mk("UICorner", {Parent = islandUi.UpChip, CornerRadius = UDim.new(0, 5)})
+    mk("UIPadding", {Parent = islandUi.UpChip, PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
+    islandUi.Up = mk("TextLabel", {
+        Parent = islandUi.UpChip,
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Text = "0:00",
+        Font = Enum.Font.Code,
+        TextSize = 9,
+    })
+    Theme:Register(islandUi.Up, "TextColor3", "SubText")
+    -- 2x2 tiles, same four numbers as the home dashboard, tiny
+    -- one grid holds all six cells (4 stats + 2 actions): identical cell
+    -- size, identical gutters, nothing hand-placed
+    islandUi.Grid = mk("Frame", {
+        Parent = islandUi.Details,
+        Position = UDim2.new(0, 0, 0, 32),
+        Size = UDim2.new(1, 0, 0, 62),
+        BackgroundTransparency = 1,
+    })
+    mk("UIGridLayout", {
+        Parent = islandUi.Grid,
+        CellSize = UDim2.new(0.5, -3, 0, 28),
+        CellPadding = UDim2.new(0, 6, 0, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    })
+    islandUi.Vals = {}
+    local function islandTile(iconName, caption, order)
+        local tile = mk("Frame", {
+            Parent = islandUi.Grid,
+            BackgroundColor3 = Theme.Themes.Default.Container,
+            LayoutOrder = order
+        })
+        Theme:Register(tile, "BackgroundColor3", "Container")
+        mk("UICorner", {Parent = tile, CornerRadius = UDim.new(0, 8)})
+        mkIcon(iconName, tile, 11, "SubText", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 5, 0.5, 0),
+            ImageTransparency = 0.1
+        })
+        Theme:Register(mk("TextLabel", {
+            Parent = tile,
+            Position = UDim2.new(0, 18, 0, 0),
+            Size = UDim2.new(0.6, -18, 1, 0),
+            BackgroundTransparency = 1,
+            Text = caption,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 9,
+            TextXAlignment = Enum.TextXAlignment.Left,
+        }), "TextColor3", "SubText")
+        local val = mk("TextLabel", {
+            Parent = tile,
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -5, 0.5, 0),
+            Size = UDim2.new(0.4, -5, 1, 0),
+            BackgroundTransparency = 1,
+            Text = "--",
+            Font = Enum.Font.GothamBold,
+            TextSize = 10,
+            TextXAlignment = Enum.TextXAlignment.Right,
+        })
+        Theme:Register(val, "TextColor3", "Text")
+        islandUi.Vals[caption] = val
+    end
+    islandTile("zap", "FPS", 1)
+    islandTile("clock", "Ping", 2)
+    -- two actions as the grid's last row: bring the main window back,
+    -- and show/hide the floating open button
+    local function islandAction(text, order)
+        -- two layers: the background container animates on press, the
+        -- label above it never scales or moves
+        local btn = mk("TextButton", {
+            Parent = islandUi.Grid,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = "",
+            AutoButtonColor = false,
+            LayoutOrder = order,
+        })
+        local bg = mk("Frame", {
+            Parent = btn,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Themes.Default.Container,
+            BorderSizePixel = 0,
+        })
+        Theme:Register(bg, "BackgroundColor3", "Container")
+        mk("UICorner", {Parent = bg, CornerRadius = UDim.new(0, 8)})
+        local lbl = mk("TextLabel", {
+            Parent = btn,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            Text = text,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 9,
+            TextColor3 = Theme.Themes.Default.Text,
+            ZIndex = 2,
+        })
+        Theme:Register(lbl, "TextColor3", "Text")
+        btn.MouseEnter:Connect(function()
+            tween(bg, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            tween(lbl, {TextColor3 = Theme.Themes.Default.Accent}, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        end)
+        btn.MouseLeave:Connect(function()
+            tween(bg, {BackgroundColor3 = Theme.Themes.Default.Container}, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            tween(lbl, {TextColor3 = Theme.Themes.Default.Text}, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        end)
+        return btn, lbl
+    end
+    local restoreBtn, restoreLbl = islandAction("Restore Window", 3)
+    local fabBtn, fabBtnLbl = islandAction(windowObj.Fab and windowObj.Fab.Visible ~= false and "Hide FAB" or "Show FAB", 4)
+    -- label tracks the real state, same pattern as Hide/Show FAB
+    local function syncRestoreLabel()
+        local gone = windowObj.Hidden or windowObj.Minimized
+        restoreLbl.Text = gone and "Restore Window" or "Hide Window"
+    end
+    syncRestoreLabel()
+    windowObj.SyncIslandLabels = function()
+        syncRestoreLabel()
+        if fabBtnLbl then
+            fabBtnLbl.Text = windowObj.Fab and windowObj.Fab.Visible and "Hide FAB" or "Show FAB"
+        end
+    end
+    restoreBtn.MouseButton1Click:Connect(function()
+        if windowObj.Hidden then
+            windowObj:Toggle()
+            if windowObj.Minimize then windowObj.Minimize(false) end
+        elseif windowObj.Minimized then
+            if windowObj.Minimize then windowObj.Minimize(false) end
+        else
+            windowObj:Toggle()
+        end
+        task.delay(0.1, syncRestoreLabel)
+    end)
+    fabBtn.MouseButton1Click:Connect(function()
+        local fabObj = windowObj.Fab
+        if not fabObj then return end
+        fabObj.Visible = not fabObj.Visible
+        if fabBtnLbl then fabBtnLbl.Text = fabObj.Visible and "Hide FAB" or "Show FAB" end
+        -- mirror into the Settings toggle (created later, so via windowObj)
+        if windowObj.FabToggleHandle then
+            windowObj.FabToggleHandle:Set(fabObj.Visible)
+        end
+    end)
+    local function islandExpand(expand)
+        if not islandUi.on then return end
+        -- one ease-out curve for size and corners so the morph reads as
+        -- a single motion; details fade in slightly after the frame moves
+        tween(islandUi.Frame, {
+            Size = expand and UDim2.new(0, 224, 0, 130) or UDim2.new(0, 150, 0, 26)
+        }, 0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        -- expanded state glows: the outline leans accent while open,
+        -- hover pushes it the rest of the way
+        tween(islandStroke, {
+            Color = expand and Theme.Themes.Default.Accent or Theme.Themes.Default.Border,
+            Transparency = expand and 0.25 or 0.35
+        }, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        -- corner snaps to the squircle almost immediately while the body
+        -- keeps easing out: one direct expansion, no capsule in between
+        tween(islandCorner, {
+            CornerRadius = UDim.new(0, expand and 14 or 13)
+        }, expand and 0.12 or 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(islandUi.Details, {
+            GroupTransparency = expand and 0 or 1
+        }, expand and 0.24 or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        -- the FPS tile carries the same number, so hide the pill's copy
+        -- while expanded instead of showing it twice
+        tween(islandUi.Fps, {
+            TextTransparency = expand and 1 or 0
+        }, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        -- re-read window state each open so a keybind hide is reflected
+        if expand and windowObj.SyncIslandLabels then windowObj.SyncIslandLabels() end
+    end
+    -- hover previews the expansion; click pins it open (and unpins).
+    -- leaving collapses only when nothing is pinned. the press feedback
+    -- is a stroke flash, not a scale dip: scaling the pill made the
+    -- title look like it shrank and grew mid-transition
+    track(islandUi.Frame.MouseEnter:Connect(function()
+        islandUi.hover = true
+        islandExpand(true)
+        tween(islandStroke, {Transparency = 0.05}, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end))
+    track(islandUi.Frame.MouseLeave:Connect(function()
+        islandUi.hover = false
+        if not islandUi.pinned then islandExpand(false) end
+        -- pinned keeps the expanded glow, otherwise drop to rest
+        tween(islandStroke, {Transparency = islandUi.pinned and 0.25 or 0.35}, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    end))
+    track(islandUi.Frame.MouseButton1Click:Connect(function()
+        islandUi.pinned = not islandUi.pinned
+        islandExpand(islandUi.pinned or islandUi.hover)
+        -- click feedback: quick accent flash on the outline only
+        islandStroke.Color = Theme.Themes.Default.Accent
+        islandStroke.Transparency = 0
+        task.delay(0.09, function()
+            if islandStroke.Parent then
+                local open = islandUi.pinned or islandUi.hover
+                tween(islandStroke, {
+                    Color = open and Theme.Themes.Default.Accent or Theme.Themes.Default.Border,
+                    Transparency = open and 0.25 or 0.35
+                }, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            end
+        end)
+    end))
+    track(RunService.RenderStepped:Connect(function(dt)
+        islandUi.fpsFrames = islandUi.fpsFrames + 1
+        islandUi.fpsAcc = islandUi.fpsAcc + dt
+        if islandUi.fpsAcc >= 0.5 then
+            islandUi.Fps.Text = tostring(math.floor(islandUi.fpsFrames / islandUi.fpsAcc + 0.5))
+            if islandUi.Vals.FPS then islandUi.Vals.FPS.Text = tostring(math.floor(islandUi.fpsFrames / islandUi.fpsAcc + 0.5)) end
+            islandUi.fpsFrames, islandUi.fpsAcc = 0, 0
+        end
+    end))
+    task.spawn(function()
+        while islandUi.Frame.Parent do
+            local ping = 0
+            pcall(function()
+                ping = tonumber(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) or 0
+            end)
+            islandUi.Vals.Ping.Text = ping > 0 and string.format("%d", math.floor(ping + 0.5)) or "--"
+            local up = math.floor(os.clock() - islandUi.start)
+            islandUi.Up.Text = string.format("%d:%02d", math.floor(up / 60), up % 60)
+            task.wait(1)
+        end
+    end)
+    windowObj.SetIsland = function(on)
+        islandUi.on = on and true or false
+        savedUi.Island = islandUi.on
+        queueUiStateSave()
+        islandUi.Frame.Visible = islandUi.on
+        if not islandUi.on then
+            islandUi.expanded = false
+            islandUi.pinned = false
+            islandUi.hover = false
+        end
+    end
+    windowObj.GetIsland = function()
+        return islandUi.on
+    end
+
     -- customize tab
     local customizeTab = windowObj:CreateTab("Customize", 101, nil, "palette")
     local displaySec = customizeTab:CreateSection("Display", "sliders")
@@ -9194,7 +10209,7 @@ if tabObj.Background then
     end, "Default", "rotate-cw")
     local themeSec = customizeTab:CreateSection("Theme Presets", "palette")
     local presetIcons = {
-        Midnight = "moon",
+        FinWare = "moon",
         Dark = "moon",
         Light = "sun",
         Forest = "wind",
@@ -9209,7 +10224,7 @@ if tabObj.Background then
     }
     -- fixed colours so switching themes never repaints a preset's own icon
     local presetColors = {
-        Midnight = Color3.fromRGB(70, 150, 255),
+        FinWare = Color3.fromRGB(79, 195, 255),
         Dark = Color3.fromRGB(220, 220, 230),
         Light = Color3.fromRGB(40, 60, 100),
         Forest = Color3.fromRGB(90, 215, 110),
@@ -9222,7 +10237,7 @@ if tabObj.Background then
         Sakura = Color3.fromRGB(240, 120, 165),
         Slate = Color3.fromRGB(240, 180, 90)
     }
-    for _, name in ipairs({"Midnight", "Dark", "Light", "Forest", "Ruby", "Ocean", "Ember", "Vaporwave", "Mint", "Cyber", "Sakura", "Slate"}) do
+    for _, name in ipairs({"FinWare", "Dark", "Light", "Forest", "Ruby", "Ocean", "Ember", "Vaporwave", "Mint", "Cyber", "Sakura", "Slate"}) do
         themeSec:CreateButton(name, function()
             Theme:SetTheme(name)
             queueUiStateSave()
@@ -9269,6 +10284,14 @@ if tabObj.Background then
         queueTpOn = v and true or false
         writeQueuePref()
     end, "queueTeleport", "zap")
+    generalSec:CreateToggle("Dynamic Island", windowObj.GetIsland and windowObj.GetIsland() or true, function(val)
+        if windowObj.SetIsland then windowObj.SetIsland(val) end
+    end, nil, "sparkles")
+    -- mirrors the island's Show/Hide FAB button; default by platform
+    windowObj.FabToggleHandle = generalSec:CreateToggle("Floating Button (FAB)", isMobile, function(val)
+        if windowObj.Fab then windowObj.Fab.Visible = val end
+        if windowObj.SyncIslandLabels then windowObj.SyncIslandLabels() end
+    end, nil, "mouse-pointer-2")
     generalSec:CreateDivider()
     generalSec:CreateLabel("Session", "These only affect this execution.")
     generalSec:CreateButton("Destroy UI", function()
@@ -9360,7 +10383,7 @@ if tabObj.Background then
             local w = tonumber(data.Size[1]) or size.X.Offset
             local h = tonumber(data.Size[2]) or size.Y.Offset
             w = math.clamp(w, 400, math.max(400, vp.X - 20))
-            h = math.clamp(h, 260, math.max(260, vp.Y - 20))
+            h = math.clamp(h, 260, math.max(260, vp.Y - TOPBAR - 20))
             targetW, targetH = w, h
             windowObj.Maximized = false
             windowObj.Minimized = false
@@ -9380,7 +10403,7 @@ if tabObj.Background then
             local ax = tonumber(data.Pos[1]) or (vp.X - w) / 2
             local ay = tonumber(data.Pos[2]) or (vp.Y - h) / 2
             ax = math.clamp(ax, 0, math.max(0, vp.X - w))
-            ay = math.clamp(ay, 0, math.max(0, vp.Y - h))
+            ay = math.clamp(ay, TOPBAR, math.max(TOPBAR, vp.Y - h))
             local ox = ax - vp.X * canvasGroup.Position.X.Scale + w / 2
             local oy = ay - vp.Y * canvasGroup.Position.Y.Scale + h / 2
             canvasGroup.Position = UDim2.new(canvasGroup.Position.X.Scale, math.floor(ox), canvasGroup.Position.Y.Scale, math.floor(oy))
@@ -9434,6 +10457,315 @@ if tabObj.Background then
             buildKeyGate(options.KeySystem)
         end
     end
+
+    -- ---- search palette ----
+    -- titlebar button opens a small overlay that matches tab, section and
+    -- element names; a result jumps to its tab and scrolls the section in.
+    -- state hangs off one table to stay under the local-variable ceiling
+    local searchUi = { open = false, gen = 0 }
+    searchUi.btn = mk("TextButton", {
+        Parent = topbar,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -(HEADER_PAD + HEADER_DISCORD_W + 8 + KEY_CLOCK_W + 8), 0.5, 0),
+        Size = UDim2.new(0, 24, 0, 24),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false
+    })
+    Theme:Register(searchUi.btn, "BackgroundColor3", "Section")
+    mk("UICorner", { Parent = searchUi.btn, CornerRadius = UDim.new(0, 7) })
+    mkIcon("search", searchUi.btn, 12, "Text", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        ImageTransparency = 0.15
+    })
+    track(searchUi.btn.MouseEnter:Connect(function()
+        tween(searchUi.btn, {BackgroundColor3 = Theme.Themes.Default.Hover}, 0.2)
+    end))
+    track(searchUi.btn.MouseLeave:Connect(function()
+        tween(searchUi.btn, {BackgroundColor3 = Theme.Themes.Default.Section}, 0.2)
+    end))
+
+    searchUi.overlay = mk("Frame", {
+        Parent = canvasGroup,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        Active = true,
+        ZIndex = 300
+    })
+    searchUi.panel = mk("CanvasGroup", {
+        Parent = searchUi.overlay,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 44),
+        Size = UDim2.new(0, 340, 0, 44),
+        BackgroundColor3 = Theme.Themes.Default.Section,
+        BorderSizePixel = 0,
+        GroupTransparency = 0,
+        ZIndex = 301
+    })
+    Theme:Register(searchUi.panel, "BackgroundColor3", "Section")
+    mk("UICorner", { Parent = searchUi.panel, CornerRadius = UDim.new(0, 12) })
+    -- kept: a UIStroke on the group itself is not multiplied by
+    -- GroupTransparency, so it has to fade on its own
+    local searchStroke = mk("UIStroke", { Parent = searchUi.panel, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.3 })
+    Theme:Register(searchStroke, "Color", "Border")
+    mkIcon("search", searchUi.panel, 12, "SubText", {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, 14, 0, 20),
+        ImageTransparency = 0.2,
+        ZIndex = 302
+    })
+    searchUi.input = mk("TextBox", {
+        Parent = searchUi.panel,
+        Position = UDim2.new(0, 34, 0, 0),
+        Size = UDim2.new(1, -76, 0, 40),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = "search tabs, sections, elements...",
+        PlaceholderColor3 = Theme.Themes.Default.SubText,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextColor3 = Theme.Themes.Default.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+        ZIndex = 302
+    })
+    local searchClose = mk("TextButton", {
+        Parent = searchUi.panel,
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -12, 0, 11),
+        Size = UDim2.new(0, 18, 0, 18),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "X",
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = Theme.Themes.Default.SubText,
+        AutoButtonColor = false,
+        ZIndex = 302
+    })
+    searchUi.results = mk("ScrollingFrame", {
+        Parent = searchUi.panel,
+        Position = UDim2.new(0, 6, 0, 44),
+        Size = UDim2.new(1, -12, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 0,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        ZIndex = 301,
+        ClipsDescendants = true
+    })
+    mk("UIListLayout", {
+        Parent = searchUi.results,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 2)
+    })
+    mk("UIPadding", { Parent = searchUi.results, PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) })
+    Library._AddEdgeFade(searchUi.results)
+
+    local function searchEscape(text)
+        return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+    end
+    local function searchHighlight(name, query)
+        local lower = string.lower(name)
+        local at = string.find(lower, query, 1, true)
+        if not at then return searchEscape(name) end
+        local before = searchEscape(string.sub(name, 1, at - 1))
+        local match = searchEscape(string.sub(name, at, at + #query - 1))
+        local after = searchEscape(string.sub(name, at + #query))
+        return before .. '<font color="#4FC3FF"><b>' .. match .. "</b></font>" .. after
+    end
+    local function setSearchInteractivity(open)
+        windowObj.SearchOpen = open
+        -- tabs stop taking clicks while the palette is up; the overlay
+        -- also blocks, this makes it explicit and restores cleanly
+        for _, tab in pairs(gateTabs) do
+            if tab.Btn then tab.Btn.Active = not open end
+        end
+    end
+    local function closeSearch(instant)
+        searchUi.open = false
+        setSearchInteractivity(false)
+        pcall(function() searchUi.input:ReleaseFocus(false) end)
+        if instant then
+            searchUi.overlay.Visible = false
+            searchUi.overlay.BackgroundTransparency = 1
+            searchUi.panel.GroupTransparency = 0
+            searchUi.panel.Size = UDim2.new(0, 340, 0, 44)
+            searchUi.results.Size = UDim2.new(1, -12, 0, 0)
+            return
+        end
+        -- fade out only, short and even
+        tween(searchUi.overlay, {BackgroundTransparency = 1}, 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        tween(searchUi.panel, {GroupTransparency = 1}, 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        tween(searchStroke, {Transparency = 1}, 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(0.16, function()
+            if not searchUi.open then searchUi.overlay.Visible = false end
+        end)
+    end
+    local function openSearch()
+        searchUi.open = true
+        setSearchInteractivity(true)
+        searchUi.overlay.Visible = true
+        searchUi.overlay.BackgroundTransparency = 1
+        searchUi.panel.GroupTransparency = 1
+        -- fade in only
+        tween(searchUi.overlay, {BackgroundTransparency = 0.4}, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(searchUi.panel, {GroupTransparency = 0}, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tween(searchStroke, {Transparency = 0.3}, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        searchUi.input.Text = ""
+        task.defer(function() pcall(function() searchUi.input:CaptureFocus() end) end)
+    end
+    local function jumpTo(entry)
+        closeSearch(true)
+        if entry.Tab and entry.Tab.Select then
+            entry.Tab.Select()
+        end
+        if entry.Section and entry.Tab and entry.Tab.SectionDefs and entry.Tab.SectionRefs and entry.Tab.ContentScroll then
+            local idx = nil
+            for i, d in ipairs(entry.Tab.SectionDefs) do
+                if d.Name == entry.Section then idx = i break end
+            end
+            local ref = idx and entry.Tab.SectionRefs[idx]
+            local sc = entry.Tab.ContentScroll
+            if ref and ref.Frame and ref.Frame.Parent and sc then
+                task.defer(function()
+                    local target = ref.Frame.AbsolutePosition.Y - sc.AbsolutePosition.Y + sc.CanvasPosition.Y - 12
+                    TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                        CanvasPosition = Vector2.new(sc.CanvasPosition.X, math.max(0, target))
+                    }):Play()
+                end)
+            end
+        end
+    end
+    local function renderResults()
+        searchUi.gen = searchUi.gen + 1
+        local gen = searchUi.gen
+        for _, child in ipairs(searchUi.results:GetChildren()) do
+            if child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
+        end
+        local query = string.lower(searchUi.input.Text:gsub("^%s+", ""):gsub("%s+$", ""))
+        local shown = 0
+        local function addRow(kind, iconName, name, tabName, section)
+            if shown >= 40 then return end
+            if not string.find(string.lower(name), query, 1, true) then return end
+            shown = shown + 1
+            local rowIndex = shown
+            local row = mk("TextButton", {
+                Parent = searchUi.results,
+                Size = UDim2.new(1, -4, 0, 32),
+                BackgroundColor3 = Theme.Themes.Default.Container,
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                Text = "",
+                AutoButtonColor = false,
+                LayoutOrder = rowIndex
+            })
+            mk("UICorner", { Parent = row, CornerRadius = UDim.new(0, 8) })
+            mkIcon(iconName, row, 12, "SubText", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                Position = UDim2.new(0, 10, 0.5, 0),
+                ImageTransparency = 0.15
+            })
+            local nameLbl = mk("TextLabel", {
+                Parent = row,
+                Position = UDim2.new(0, 30, 0, 0),
+                Size = UDim2.new(1, -120, 1, 0),
+                BackgroundTransparency = 1,
+                RichText = true,
+                Text = searchHighlight(name, query),
+                Font = Enum.Font.GothamMedium,
+                TextSize = 12,
+                TextColor3 = Theme.Themes.Default.Text,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            })
+            local where = tabName
+            if kind ~= "TAB" and section then where = tabName .. " / " .. section end
+            mk("TextLabel", {
+                Parent = row,
+                AnchorPoint = Vector2.new(1, 0),
+                Position = UDim2.new(1, -10, 0, 0),
+                Size = UDim2.new(0, 120, 1, 0),
+                BackgroundTransparency = 1,
+                Text = where,
+                Font = Enum.Font.Code,
+                TextSize = 9,
+                TextColor3 = Theme.Themes.Default.SubText,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            })
+            row.MouseEnter:Connect(function()
+                tween(row, {BackgroundTransparency = 0.55}, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            end)
+            row.MouseLeave:Connect(function()
+                tween(row, {BackgroundTransparency = 1}, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            end)
+            row.MouseButton1Click:Connect(function()
+                jumpTo({Tab = t, Section = section})
+            end)
+            -- staggered fade-slide in, invalidated by the next search
+            row.BackgroundTransparency = 1
+            nameLbl.TextTransparency = 1
+            task.delay(0.012 * rowIndex, function()
+                if gen ~= searchUi.gen or not row.Parent then return end
+                tween(nameLbl, {TextTransparency = 0}, 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            end)
+        end
+        if query ~= "" then
+            for _, t in ipairs(windowObj.Tabs) do
+                addRow("TAB", "layout-grid", t.Name, t.Name, nil)
+                for _, sec in ipairs(t.SectionDefs or {}) do
+                    addRow("SECTION", "folder", sec.Name, t.Name, sec.Name)
+                    for _, comp in ipairs(sec.Components or {}) do
+                        addRow("ELEMENT", "list", comp.Name or "?", t.Name, sec.Name)
+                    end
+                end
+            end
+        end
+        if query ~= "" and shown == 0 then
+            local empty = mk("TextLabel", {
+                Parent = searchUi.results,
+                Size = UDim2.new(1, -4, 0, 32),
+                BackgroundTransparency = 1,
+                Text = "no matches for \"" .. searchUi.input.Text .. "\"",
+                Font = Enum.Font.Code,
+                TextSize = 11,
+                TextColor3 = Theme.Themes.Default.SubText,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTransparency = 1,
+                LayoutOrder = 1
+            })
+            task.delay(0.03, function()
+                if gen == searchUi.gen and empty.Parent then
+                    tween(empty, {TextTransparency = 0}, 0.15)
+                end
+            end)
+        end
+        searchUi.results.CanvasSize = UDim2.new(0, 0, 0, shown * 34 + 8)
+        local visibleRows = math.min(shown, 8)
+        tween(searchUi.panel, {Size = UDim2.new(0, 340, 0, 44 + visibleRows * 34 + (shown > 0 and 6 or 0))}, 0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        tween(searchUi.results, {Size = UDim2.new(1, -12, 0, visibleRows * 34 + 4)}, 0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    end
+    searchUi.input:GetPropertyChangedSignal("Text"):Connect(renderResults)
+    searchClose.MouseButton1Click:Connect(function() closeSearch() end)
+    searchUi.overlay.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local p = input.Position
+            local pp, ps = searchUi.panel.AbsolutePosition, searchUi.panel.AbsoluteSize
+            if p.X < pp.X or p.X > pp.X + ps.X or p.Y < pp.Y or p.Y > pp.Y + ps.Y then
+                closeSearch()
+            end
+        end
+    end)
+    searchUi.btn.MouseButton1Click:Connect(function()
+        if searchUi.open then closeSearch() else openSearch() end
+    end)
 
     return windowObj
 end
