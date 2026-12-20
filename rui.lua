@@ -9751,6 +9751,7 @@ if tabObj.Background then
         IgnoreGuiInset = true,
         DisplayOrder = RUI_ORDER_BASE + 300,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Enabled = islandUi.on,
     })
     ProtectGui(islandUi.Gui)
     track(islandUi.Gui)
@@ -10108,6 +10109,13 @@ if tabObj.Background then
             islandUi.Vals.Ping.Text = ping > 0 and string.format("%d", math.floor(ping + 0.5)) or "--"
             local up = math.floor(os.clock() - islandUi.start)
             islandUi.Up.Text = string.format("%d:%02d", math.floor(up / 60), up % 60)
+            -- self-heal: a config-load callback can flip visibility behind
+            -- our back, leaving the Settings toggle on while the island is
+            -- hidden. the flag is the truth, so re-assert it every second
+            if islandUi.Frame.Visible ~= islandUi.on or islandUi.Gui.Enabled ~= islandUi.on then
+                islandUi.Gui.Enabled = islandUi.on
+                islandUi.Frame.Visible = islandUi.on
+            end
             task.wait(1)
         end
     end)
@@ -10115,11 +10123,16 @@ if tabObj.Background then
         islandUi.on = on and true or false
         savedUi.Island = islandUi.on
         queueUiStateSave()
+        islandUi.Gui.Enabled = islandUi.on
         islandUi.Frame.Visible = islandUi.on
-        if not islandUi.on then
+        if islandUi.on then
+            -- always comes back collapsed and clean
             islandUi.expanded = false
             islandUi.pinned = false
             islandUi.hover = false
+            islandUi.Frame.Size = UDim2.new(0, 150, 0, 26)
+            islandCorner.CornerRadius = UDim.new(0, 13)
+            islandUi.Details.GroupTransparency = 1
         end
     end
     windowObj.GetIsland = function()
