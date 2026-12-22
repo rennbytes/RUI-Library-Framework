@@ -3626,7 +3626,7 @@ function Library:DiscordCard(link)
         BackgroundTransparency = 1,
         RichText = true,
         Text = string.format(
-            '<font color="#%02X%02X%02X">●</font>  New release   ·   Est. November 2026',
+            '<font color="#%02X%02X%02X">●</font>  Made by Ren   ·   Free to run',
             math.floor(dot.R * 255), math.floor(dot.G * 255), math.floor(dot.B * 255)),
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
@@ -3639,7 +3639,7 @@ function Library:DiscordCard(link)
         Position = UDim2.new(0, PAD, 0, 202),
         Size = UDim2.new(1, -PAD * 2, 0, 66),
         BackgroundTransparency = 1,
-        Text = "FinWare is still new. Chess helpers for RoChess and Chess Duels are live and BloxChess just landed. Keys, updates and fixes get posted in the server first.",
+        Text = "FinWare Hub is a multi-game helper built and maintained by one person. Want a game supported or something fixed? Request it in the Discord - updates and fixes land there first.",
         Font = Enum.Font.GothamMedium,
         TextSize = 13,
         TextWrapped = true,
