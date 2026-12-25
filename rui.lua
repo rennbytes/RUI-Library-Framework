@@ -2051,7 +2051,7 @@ end
 local function packFlags()
     local out = {}
     for name, def in pairs(flagDefs) do
-        if name == "queueTeleport" then continue end
+        if name == "queueTeleport" or name == "dynamicIsland" then continue end
         local val = flagValues[name]
         if val == nil then
             val = def.Default
@@ -2072,7 +2072,7 @@ end
 local function unpackFlags(packed)
     if type(packed) ~= "table" then return end
     for name, raw in pairs(packed) do
-        if name == "queueTeleport" then continue end
+        if name == "queueTeleport" or name == "dynamicIsland" then continue end
         local def = flagDefs[name]
         if def then
             local val = raw
@@ -10303,9 +10303,12 @@ if tabObj.Background then
         queueTpOn = v and true or false
         writeQueuePref()
     end, "queueTeleport", "zap")
+    -- named flag, excluded from config pack/unpack: a loaded config must
+    -- never flip the island off behind the toggle's back. the pref lives
+    -- only in RUI/ui.cfg via SetIsland
     generalSec:CreateToggle("Dynamic Island", windowObj.GetIsland and windowObj.GetIsland() or true, function(val)
         if windowObj.SetIsland then windowObj.SetIsland(val) end
-    end, nil, "sparkles")
+    end, "dynamicIsland", "sparkles")
     -- mirrors the island's Show/Hide FAB button; default by platform
     windowObj.FabToggleHandle = generalSec:CreateToggle("Floating Button (FAB)", isMobile, function(val)
         if windowObj.Fab then windowObj.Fab.Visible = val end
