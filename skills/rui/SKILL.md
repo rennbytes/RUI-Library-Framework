@@ -119,6 +119,20 @@ Fields: `Win.Tabs`, `Win.CurrentTab`, `Win.Hidden`, `Win.Minimized`, `Win.Maximi
 `Win.Locked`, `Win.Keybind`, `Win.UserOpacity`. Global: `RUI:GetWindow()`,
 `RUI.Windows`, `RUI:Unload()`.
 
+## Teleport queue
+
+The shipped RUI build keeps FinWare auto-exec alive across server hops and teleports. The Settings toggle writes `RUI/queue.cfg`; the generated boot lives at `RUI/teleport-boot.lua`.
+
+```lua
+RUI:QueueOnTeleport(code)          -- queue arbitrary Luau for the next teleport
+RUI:ArmTeleportQueue(placeId?)     -- force-arm the FinWare boot queue
+local s = RUI:GetTeleportQueueState()
+-- s.On, s.Armed, s.LastReason, s.LastOk, s.LastMode, s.LastError,
+-- s.QueueFunction, s.FinWareSession, s.PlaceAllowed, s.PlaceId, s.BootFile
+```
+
+Arming is universal for a loader-launched FinWare session via `FINWARE_LOADER_LAST`, `FINWARE_LOAD_TOKEN`, `FINWARE_AUTHED`, or `FINWARE_TELEPORT_QUEUE`. A built-in place table is only the fallback for a manually executed RUI copy. The boot re-queues itself before loading the Aegis loader, so fast repeated hops survive before RUI reloads in the destination server.
+
 ## Key gate (optional)
 
 Register a service BEFORE CreateWindow, then pass `KeySystem` to it:

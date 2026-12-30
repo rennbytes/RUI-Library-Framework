@@ -10,6 +10,7 @@
 -- v2.7 12/01, config scope stops using the window Title, same-named scripts claim -2 -3
 -- v2.8 12/01, per window config folders, chunk name scope rung, auto-load star
 -- v2.9 12/01, config actions moved under the list, saved opacity applied on start
+-- v3.0 12/30, universal teleport queue survival, island self-heal, current FinWare card copy
 --
 -- every change to this file must be logged in RUI_CHANGELOG below (rendered on
 -- the About tab, newest first). if a change is not in that table it did not ship
@@ -1707,12 +1708,15 @@ end
 savedUi.Opacity = clampOpacity(savedUi.Opacity)
 
 -- main lib
--- teleport survival: executors expose queue_on_teleport (names vary), and
--- the queued string runs in the next place. scripts that teleport lobby ->
--- game queue their boot code here so nothing needs a manual re-execute.
--- the toggle is its own preference (RUI/queue.cfg), deliberately outside
--- the config system: off means off, on every execute, until turned back on
+-- teleport survival. queue_on_teleport runs a string in the next server.
+-- the old build gated this on a small stale place list, so newer games never
+-- armed. this build treats a live FinWare loader session as universal, keeps a
+-- generated boot file that re-arms itself through fast hops, and re-arms from
+-- RUI teleport buttons plus LocalPlayer.OnTeleport.
+-- the toggle is its own preference (RUI/queue.cfg), outside the config system.
 local QUEUE_FILE = "RUI/queue.cfg"
+local QUEUE_BOOT_FILE = "RUI/teleport-boot.lua"
+local QUEUE_AEGIS_URL = "https://api.aegisloader.com/loader/QhEnmpFVE9"
 local queueTpOn = true
 do
     local ok, raw = pcall(function()
@@ -1729,46 +1733,292 @@ local function writeQueuePref()
         writefile(QUEUE_FILE, queueTpOn and "1" or "0")
     end)
 end
--- places the auto-queue supports: the FinWare games plus the Find The
--- Anomaly lobbies that route into it
+
+-- fallback gate for a manually executed RUI copy with no loader globals.
+-- loader-launched FinWare sessions do not depend on this list staying current.
 local QUEUE_PLACES = {
     [130878180532794] = true, -- RoChess
     [99793886804887] = true, -- Minesweeper Duels
     [89083628291452] = true, -- Chess Duels
     [99228700827400] = true, -- Chess Battle
-    [79041347180731] = true, -- Checkmate
     [80635699394381] = true, -- BloxChess
     [125517737144798] = true, -- WordConnect
     [108355946845857] = true, -- Find The Anomaly
     [104950695908342] = true, -- Find The Anomaly lobby
     [100215606043861] = true, -- Find The Anomaly lobby (alt)
+    [79041347180731] = true, -- Checkmate
+    [73274756083320] = true, -- Stay-Alive
+    [86705457545926] = true, -- Chess
+    [102109493161335] = true, -- Chess League
+    [139394516128799] = true, -- Chess Club
+    [73228667647696] = true, -- Think Fast! Word Duel
+    [122378709558996] = true, -- Spin and Hide
+    [98679972404202] = true, -- Not a Passenger
+    [106834664309279] = true, -- Not a Passenger lobby
+    [80334177393114] = true, -- Burn Every Pixel
+    [110350077482444] = true, -- VERSUS
+    [88130366883073] = true, -- VERSUS beginner servers
+    [107432910600267] = true, -- Deceive
+    [80150624040985] = true, -- Remnant
+    [112270456220062] = true, -- Blind but Dangerous
+    [94217045453265] = true, -- Dueling Grounds
+    [127962920034579] = true, -- The Bleak
+    [78884249003161] = true, -- Voxel Wars
+    [135410206508285] = true, -- The Last Train [Anomaly] lobby
+    [106183111923835] = true, -- The Last Train [Anomaly] run
+    [96726234096931] = true, -- Paintball League
+    [98440368952605] = true, -- Phonk Chess
+    [7871169780] = true, -- bLockerman's Minesweeper
+    [93365009198479] = true, -- Play Chess!
+    [116921506811323] = true, -- 8 Ball Duels
 }
+
+local teleportState = {
+    armed = false,
+    lastReason = "init",
+    lastOk = false,
+    lastMode = "",
+    lastError = "",
+}
+
+local function teleportGen()
+    return (type(getgenv) == "function" and getgenv()) or _G
+end
+
+local function resolveTeleportQueueFn()
+    if type(queue_on_teleport) == "function" then return queue_on_teleport end
+    if type(queueonteleport) == "function" then return queueonteleport end
+    if type(queue_on_tp) == "function" then return queue_on_tp end
+    if type(queueontp) == "function" then return queueontp end
+    if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+        return syn.queue_on_teleport
+    end
+    return nil
+end
+
+-- the loader and key system publish these before the game payload and RUI run.
+-- that marker is the universal lane: every current and future FinWare game
+-- launched through the loader arms without another place-list update.
+local function finwareTeleportSession()
+    local g = teleportGen()
+    if type(g) ~= "table" then return false end
+    local cfg = g.FINWARE_TELEPORT_QUEUE
+    if cfg == false then return false end
+    if type(cfg) == "table" and cfg.Enabled == false then return false end
+    if cfg == true or type(cfg) == "table" then return true end
+    return g.FINWARE_LOAD_TOKEN ~= nil
+        or g.FINWARE_LOADER_LAST ~= nil
+        or g.FINWARE_AUTHED == true
+end
+
+local function teleportQueueAllowed(targetPlaceId)
+    if not queueTpOn then return false end
+    if finwareTeleportSession() then return true end
+    local placeId = tonumber(targetPlaceId) or game.PlaceId
+    return QUEUE_PLACES[placeId] == true
+end
+
 local function queueReload(code)
     if not queueTpOn then return false end
     if type(code) ~= "string" or code == "" then return false end
-    local q = queue_on_teleport or queueonteleport
-    if type(q) ~= "function" and syn and type(syn.queue_on_teleport) == "function" then
-        q = syn.queue_on_teleport
-    end
+    local q = resolveTeleportQueueFn()
     if type(q) ~= "function" then return false end
     local ok = pcall(q, code)
     return ok == true
 end
 
--- at load, re-queue the Aegis loader (plus any consumer code parked in
--- _G.RUI_TELEPORT_CODE) so a teleport lands with the gate already coming
--- up. with auto-submit remembered, the handoff is near-instant there too
-local function autoQueueReload()
-    if not QUEUE_PLACES[game.PlaceId] then return end
-    local genv = (getgenv and getgenv()) or _G
-    local code = 'loadstring(game:HttpGet("https://api.aegisloader.com/loader/QhEnmpFVE9"))()'
-    local extra = genv and genv.RUI_TELEPORT_CODE
+-- this runs in the next server before RUI exists. keep it dependency-free.
+local TELEPORT_BOOT_TEMPLATE = [==[
+-- RUI teleport boot. generated by rui.lua, do not edit by hand.
+local __fwJob = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
+local __fwG = (type(getgenv) == "function" and getgenv()) or _G
+if __fwG.__RUI_TP_BOOT_JOB == __fwJob then return end
+__fwG.__RUI_TP_BOOT_JOB = __fwJob
+
+local function __fwQueueOff()
+    if type(readfile) ~= "function" or type(isfile) ~= "function" or not isfile("RUI/queue.cfg") then
+        return false
+    end
+    local ok, data = pcall(readfile, "RUI/queue.cfg")
+    return ok and type(data) == "string" and data:gsub("%s", "") == "0"
+end
+if __fwQueueOff() then return end
+
+local function __fwQueueFn()
+    if type(queue_on_teleport) == "function" then return queue_on_teleport end
+    if type(queueonteleport) == "function" then return queueonteleport end
+    if type(queue_on_tp) == "function" then return queue_on_tp end
+    if type(queueontp) == "function" then return queueontp end
+    if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+        return syn.queue_on_teleport
+    end
+    return nil
+end
+
+-- re-arm before the network load. a fast second hop can happen before RUI
+-- loads in this server; the boot itself is the persistent queue owner.
+local __q = __fwQueueFn()
+if type(__q) == "function" then
+    local __queued = pcall(__q, 'loadstring(readfile("RUI/teleport-boot.lua"))()')
+    if __queued then
+        __fwG.__RUI_TP_BOOT_QUEUED_KEY = __fwJob
+    end
+end
+
+-- a new JobId means a new server. an old loader duplicate record must not
+-- suppress the loader that is about to run here.
+local __last = __fwG.FINWARE_LOADER_LAST
+if type(__last) == "table" then
+    local __samePlace = __last.place == game.PlaceId
+    local __sameJob = __last.job ~= nil and __last.job == game.JobId
+    if not (__samePlace and __sameJob) then
+        __fwG.FINWARE_LOADER_LAST = nil
+    end
+end
+
+local __okGet, __src = pcall(function()
+    return game:HttpGet("__FW_AEGIS_URL__")
+end)
+if __okGet and type(__src) == "string" and #__src > 100 then
+    local __okLoad, __chunk = pcall(loadstring, __src)
+    if __okLoad and type(__chunk) == "function" then
+        pcall(__chunk)
+    end
+end
+]==]
+
+local TELEPORT_READER = [==[
+local __ok, __src = pcall(readfile, "RUI/teleport-boot.lua")
+if __ok and type(__src) == "string" and #__src > 50 then
+    local __okFn, __chunk = pcall(loadstring, __src)
+    if __okFn and type(__chunk) == "function" then
+        pcall(__chunk)
+    end
+end
+]==]
+
+local function buildTeleportBootSource()
+    local src = TELEPORT_BOOT_TEMPLATE:gsub("__FW_AEGIS_URL__", function()
+        return QUEUE_AEGIS_URL
+    end)
+    local g = teleportGen()
+    local extra = type(g) == "table" and g.RUI_TELEPORT_CODE or nil
+    if type(extra) == "string" and extra ~= "" then
+        src = src .. "\n-- consumer teleport code\n" .. extra .. "\n"
+    end
+    return src
+end
+
+local function writeTeleportBootFile()
+    if type(writefile) ~= "function" then return false end
+    local src = buildTeleportBootSource()
+    local ok = pcall(function()
+        if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder("RUI") then
+            makefolder("RUI")
+        end
+        writefile(QUEUE_BOOT_FILE, src)
+    end)
+    return ok == true
+end
+
+local function simpleTeleportLoaderCode()
+    local code = 'loadstring(game:HttpGet("' .. QUEUE_AEGIS_URL .. '"))()'
+    local g = teleportGen()
+    local extra = type(g) == "table" and g.RUI_TELEPORT_CODE or nil
     if type(extra) == "string" and extra ~= "" then
         code = code .. "\n" .. extra
     end
-    queueReload(code)
+    return code
 end
-autoQueueReload()
+
+local function armTeleportBoot(reason, targetPlaceId, force)
+    teleportState.lastReason = tostring(reason or "unknown")
+    teleportState.lastError = ""
+    if not queueTpOn then
+        teleportState.lastError = "off"
+        return false, "off"
+    end
+    -- one live queue per Lua state. teleport destroys this state and the boot
+    -- owns the next one; repeated OnTeleport states must not stack readers.
+    if not force and teleportState.armed then
+        return true, "already-armed"
+    end
+    if not teleportQueueAllowed(targetPlaceId) then
+        teleportState.lastError = "unsupported-place"
+        return false, "gate"
+    end
+    local q = resolveTeleportQueueFn()
+    if type(q) ~= "function" then
+        teleportState.lastError = "missing-queue-fn"
+        return false, "no-queue"
+    end
+
+    local payload, mode
+    if writeTeleportBootFile() then
+        payload = TELEPORT_READER
+        mode = "file"
+    else
+        -- executors without file persistence still get the old one-shot lane.
+        payload = simpleTeleportLoaderCode()
+        mode = "direct"
+    end
+
+    local ok, err = pcall(q, payload)
+    teleportState.lastOk = ok == true
+    teleportState.lastMode = mode
+    if ok then
+        teleportState.armed = true
+        local g = teleportGen()
+        if type(g) == "table" then
+            g.__RUI_TP_ARMED_JOB = game.JobId
+        end
+    else
+        teleportState.lastError = tostring(err)
+    end
+    return ok == true, mode
+end
+
+-- startup arm. loader globals are already present when RUI is fetched by a
+-- FinWare game payload; the place table covers a manual RUI run. if the
+-- teleport boot already re-armed this JobId, do not stack a second reader.
+do
+    local startupGen = teleportGen()
+    local startupKey = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
+    if type(startupGen) == "table" and startupGen.__RUI_TP_BOOT_QUEUED_KEY == startupKey then
+        teleportState.armed = true
+        teleportState.lastOk = true
+        teleportState.lastMode = "boot"
+        teleportState.lastReason = "boot-already-armed"
+    else
+        armTeleportBoot("startup")
+    end
+end
+
+-- game-initiated teleports do not go through RUI buttons. arm on the earliest
+-- teleport state the client exposes; the armed flag makes repeats cheap.
+track(LocalPlayer.OnTeleport:Connect(function(state, placeId)
+    local active = false
+    for _, stateName in ipairs({ "RequestedFromServer", "Starting", "Started", "InProgress" }) do
+        local ok, enumValue = pcall(function()
+            return Enum.TeleportState[stateName]
+        end)
+        if ok and enumValue ~= nil and state == enumValue then
+            active = true
+            break
+        end
+    end
+    if active then
+        armTeleportBoot("on-teleport", placeId)
+    end
+end))
+
+-- every RUI-owned teleport passes through this so the queue is fresh even if
+-- the startup queue was consumed or an executor cleared it.
+local function fwTeleport(method, ...)
+    local targetPlaceId = ...
+    armTeleportBoot("teleport:" .. tostring(method), targetPlaceId)
+    return TeleportService[method](TeleportService, ...)
+end
 
 local Library = {
     Windows = {},
@@ -1784,6 +2034,26 @@ local Library = {
 -- queue a code string to run after the next teleport (see queueReload)
 function Library:QueueOnTeleport(code)
     return queueReload(code)
+end
+
+function Library:ArmTeleportQueue(targetPlaceId)
+    return armTeleportBoot("api", targetPlaceId, true)
+end
+
+function Library:GetTeleportQueueState()
+    return {
+        On = queueTpOn,
+        Armed = teleportState.armed,
+        LastReason = teleportState.lastReason,
+        LastOk = teleportState.lastOk,
+        LastMode = teleportState.lastMode,
+        LastError = teleportState.lastError,
+        QueueFunction = type(resolveTeleportQueueFn()) == "function",
+        FinWareSession = finwareTeleportSession(),
+        PlaceAllowed = teleportQueueAllowed(),
+        PlaceId = game.PlaceId,
+        BootFile = QUEUE_BOOT_FILE,
+    }
 end
 
 function Library:SafeCallback(callback, ...)
@@ -3239,7 +3509,7 @@ function Library:GameModal(opts)
     own(action.MouseLeave:Connect(function() tween(action, {BackgroundColor3 = Theme.Themes.Default.Accent}, 0.15) end))
     own(action.MouseButton1Click:Connect(function()
         if not here then
-            pcall(function() TeleportService:Teleport(opts.PlaceId) end)
+            pcall(function() fwTeleport("Teleport", opts.PlaceId) end)
             shut()
             return
         end
@@ -7583,6 +7853,26 @@ if tabObj.Background then
     local RUI_VERSION = "v2.9"
     local RUI_CHANGELOG = {
         {
+            Version = "v3.0",
+            Date = "12/30",
+            Groups = {
+                {Name = "Teleport queue", Items = {
+                    "Queue on teleport no longer depends on a small hard-coded place list. A live FinWare loader session arms the queue in every supported game, and the full place table remains as a manual-run fallback.",
+                    "A generated RUI/teleport-boot.lua re-arms itself before loading FinWare, so fast server hops and lobby-to-game routes keep auto-executing even before RUI loads in the next server.",
+                    "Rejoin, Server Hop, server-row Join and game-card Join now arm the queue before teleporting. LocalPlayer.OnTeleport covers teleports started by the game itself.",
+                    "The teleport boot clears a stale loader duplicate record when the JobId changes, preventing a fast same-place hop from being treated as a duplicate run.",
+                    "The Queue toggle gives a direct warning when the executor lacks queue_on_teleport, and reports when the current place is outside the FinWare fallback list."
+                }},
+                {Name = "Dynamic Island", Items = {
+                    "The island self-heals if a config load or delayed callback leaves its visibility flag and ScreenGui state disagreeing.",
+                    "The island toggle uses its own dynamicIsland flag and is excluded from per-script config packs, so loading a config can no longer switch the island off behind the Settings row."
+                }},
+                {Name = "Home", Items = {
+                    "The FinWare Discord card now describes the Hub and update/request flow without claiming a fixed supported-game count."
+                }}
+            }
+        },
+        {
             Version = "v2.9",
             Date = "12/01",
             Groups = {
@@ -8157,7 +8447,7 @@ if tabObj.Background then
         
         track(rejoinBtn.MouseButton1Click:Connect(function()
             if touchDragged() then return end
-            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            fwTeleport("Teleport", game.PlaceId, LocalPlayer)
         end))
         track(hopBtn.MouseButton1Click:Connect(function()
             if touchDragged() then return end
@@ -8175,7 +8465,7 @@ if tabObj.Background then
                 end
                 if #filtered > 0 then
                     local target = filtered[math.random(1, #filtered)]
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, target, LocalPlayer)
+                    fwTeleport("TeleportToPlaceInstance", game.PlaceId, target, LocalPlayer)
                 else
                     notifs:Notify("Server Hop", "No other servers found.", 3)
                 end
@@ -8374,7 +8664,7 @@ if tabObj.Background then
                         trackEntry(joinBtn.MouseButton1Click:Connect(function()
                             if touchDragged() then return end
                             if sid ~= "" then
-                                TeleportService:TeleportToPlaceInstance(game.PlaceId, sid, LocalPlayer)
+                                fwTeleport("TeleportToPlaceInstance", game.PlaceId, sid, LocalPlayer)
                             end
                         end))
                     elseif isFull then
@@ -10302,6 +10592,14 @@ if tabObj.Background then
     generalSec:CreateToggle("Queue on teleport", queueTpOn, function(v)
         queueTpOn = v and true or false
         writeQueuePref()
+        if queueTpOn then
+            local ok, why = armTeleportBoot("settings-toggle", nil, true)
+            if not ok and why == "no-queue" then
+                notifs:Notify("Queue on teleport", "This executor does not expose queue_on_teleport. Its AutoExec folder is the fallback.", 6, "warning")
+            elseif not ok and why == "gate" then
+                notifs:Notify("Queue on teleport", "Queue stays saved. It arms inside a FinWare loader session or a supported FinWare place.", 5, "info")
+            end
+        end
     end, "queueTeleport", "zap")
     -- named flag, excluded from config pack/unpack: a loaded config must
     -- never flip the island off behind the toggle's back. the pref lives
