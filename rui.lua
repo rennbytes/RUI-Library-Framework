@@ -3889,15 +3889,21 @@ function Library:DiscordCard(link)
     -- one line of facts, no fake live counters: the invite api is the only way
     -- those numbers would be true and this card does not call it
     local dot = Color3.fromRGB(95, 211, 122)
+    local statsDot = mk("Frame", {
+        Parent = card,
+        Position = UDim2.new(0, PAD, 0, 182),
+        Size = UDim2.new(0, 7, 0, 7),
+        BackgroundColor3 = dot,
+        BorderSizePixel = 0
+    })
+    mk("UICorner", {Parent = statsDot, CornerRadius = UDim.new(0, 4)})
     local statsLbl = mk("TextLabel", {
         Parent = card,
-        Position = UDim2.new(0, PAD, 0, 178),
-        Size = UDim2.new(1, -PAD * 2, 0, 16),
+        Position = UDim2.new(0, PAD + 14, 0, 178),
+        Size = UDim2.new(1, -PAD * 2 - 14, 0, 16),
         BackgroundTransparency = 1,
-        RichText = true,
-        Text = string.format(
-            '<font color="#%02X%02X%02X">●</font>  Made by Ren   ·   Free to run',
-            math.floor(dot.R * 255), math.floor(dot.G * 255), math.floor(dot.B * 255)),
+        RichText = false,
+        Text = "Made by Ren   |   Free to run",
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left
@@ -6274,16 +6280,9 @@ function Library:CreateWindow(options)
                         local boxStroke = mk("UIStroke", {Parent = box, Thickness = 1, Color = Theme.Themes.Default.Border, Transparency = 0.5})
                         Theme:Register(boxStroke, "Color", "Border")
                         
-                        local icon = mk("TextLabel", {
-                            Parent = box,
-                            Size = UDim2.new(0, 20, 1, 0),
-                            Position = UDim2.new(1, -25, 0, 0),
-                            BackgroundTransparency = 1,
-                            Text = "▼",
-                            Font = Enum.Font.Gotham,
-                            TextSize = 10
+                        local icon = mkIcon("chevronDown", box, 12, "SubText", {
+                            Position = UDim2.new(1, -25, 0, 8)
                         })
-                        Theme:Register(icon, "TextColor3", "SubText")
                         
                         local dpItems = compDef.Items or {}
                         local listPos = 56
@@ -6364,19 +6363,11 @@ function Library:CreateWindow(options)
                                 mk("UICorner", {Parent = opt, CornerRadius = UDim.new(0, 4)})
                                 Theme:Register(opt, "TextColor3", "SubText")
 
-                                local optCheck = mk("TextLabel", {
-                                    Parent = opt,
-                                    Size = UDim2.new(0, 16, 1, 0),
-                                    Position = UDim2.new(1, -18, 0, 0),
-                                    BackgroundTransparency = 1,
-                                    Text = "✓",
-                                    Font = Enum.Font.GothamBold,
-                                    TextSize = 12,
-                                    TextXAlignment = Enum.TextXAlignment.Center,
+                                local optCheck = mkIcon("check", opt, 14, "Accent", {
+                                    Position = UDim2.new(1, -19, 0, 6),
                                     Visible = false,
                                     ZIndex = 2
                                 })
-                                Theme:Register(optCheck, "TextColor3", "Accent")
 
                                 track(opt.MouseEnter:Connect(function()
                                     opt.TextColor3 = Theme.Themes.Default.Text
@@ -7869,6 +7860,9 @@ if tabObj.Background then
                 }},
                 {Name = "Home", Items = {
                     "The FinWare Discord card now describes the Hub and update/request flow without claiming a fixed supported-game count."
+                }},
+                {Name = "Text rendering", Items = {
+                    "Visible separators and bullet marks are ASCII now, while dropdown chevrons and selected-row checks use image icons. This removes the mojibake and odd A-tilde glyphs some executors showed from UTF-8 punctuation."
                 }}
             }
         },
@@ -8174,7 +8168,7 @@ if tabObj.Background then
         end
 
         local function bullet(parent, text, order)
-            para(parent, "•  " .. text, order, 12, "SubText", false)
+            para(parent, "-  " .. text, order, 12, "SubText", false)
         end
 
         -- creator
@@ -8207,7 +8201,7 @@ if tabObj.Background then
                 hairline(logCard, order)
                 order = order + 1
             end
-            para(logCard, entry.Version .. "   ·   " .. entry.Date, order, 13, "Text", true)
+            para(logCard, entry.Version .. "   |   " .. entry.Date, order, 13, "Text", true)
             order = order + 1
             for _, group in ipairs(entry.Groups) do
                 para(logCard, group.Name, order, 11, "Accent", true)
@@ -10162,7 +10156,7 @@ if tabObj.Background then
         Position = UDim2.new(0, 34, 0, 13),
         Size = UDim2.new(1, -100, 0, 12),
         BackgroundTransparency = 1,
-        Text = "@" .. LocalPlayer.Name .. " · " .. islandUi.ExecName,
+        Text = "@" .. LocalPlayer.Name .. " | " .. islandUi.ExecName,
         Font = Enum.Font.GothamMedium,
         TextSize = 9,
         TextXAlignment = Enum.TextXAlignment.Left,
