@@ -25,8 +25,8 @@
  })
 
  Six tabs always exist and are pinned by layout order:
-     Home (1) | Servers (100) | Customize (101) | Config (102)
-     Settings (103) | About (104)
+     Home (1) | Servers (100) | Config (102) | Settings (103)
+     About (104)
  Your own tabs fill the gap between Home and Servers (orders start at 10)
  unless you pass an explicit layoutOrder to CreateTab.
 
@@ -1190,7 +1190,7 @@ loadSec:CreateLabel("RUI.Debug = true", "callback errors become notifications")
 local winGuide = guide:CreateSection("Window", "monitor")
 winGuide:CreateLabel("RUI:CreateWindow({ Title, Size, Resizable, Config, ConfigScope, KeySystem })")
 winGuide:CreateLabel("Win:CreateTab(name[, order[, customBuild[, icon]]])")
-winGuide:CreateLabel("Pinned: Home 1, Servers 100, Customize 101", "then Config 102, Settings 103, About 104")
+winGuide:CreateLabel("Pinned: Home 1, Servers 100, Config 102", "then Settings 103, About 104")
 winGuide:CreateLabel("Your tabs start at order 10", "between Home and Servers")
 
 local elGuide = guide:CreateSection("Elements", "boxes")

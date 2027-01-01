@@ -11,6 +11,7 @@
 -- v2.8 12/01, per window config folders, chunk name scope rung, auto-load star
 -- v2.9 12/01, config actions moved under the list, saved opacity applied on start
 -- v3.0 12/30, universal teleport queue survival, island self-heal, current FinWare card copy
+-- v3.1 01/02, Customize moved into the bottom of Settings
 --
 -- every change to this file must be logged in RUI_CHANGELOG below (rendered on
 -- the About tab, newest first). if a change is not in that table it did not ship
@@ -2443,7 +2444,7 @@ function Library:LoadConfig(name, folder, winObj)
     if data.Theme and Theme.Themes[data.Theme] then
         Theme:SetTheme(data.Theme)
         -- the theme also lives in ui.cfg; without this the next execute puts it
-        -- back to whatever the Customize tab saved last
+        -- back to whatever the Settings display saved last
         queueUiStateSave()
     end
 
@@ -7844,6 +7845,16 @@ if tabObj.Background then
     local RUI_VERSION = "v2.9"
     local RUI_CHANGELOG = {
         {
+            Version = "v3.1",
+            Date = "01/02",
+            Groups = {
+                {Name = "Settings", Items = {
+                    "The Customize tab is gone. Its Display controls and Theme Presets now live as the bottom sections of Settings, below the Window controls.",
+                    "UI Opacity, Reset to Default, and all twelve theme buttons keep the same flags and saved preferences, so existing ui.cfg files carry over unchanged."
+                }}
+            }
+        },
+        {
             Version = "v3.0",
             Date = "12/30",
             Groups = {
@@ -8186,7 +8197,7 @@ if tabObj.Background then
         infoRow(libCard, "Type", "Single-file Luau UI framework", 6)
         infoRow(libCard, "Components", "Tabs, sections, buttons, toggles, sliders, inputs", 7)
         infoRow(libCard, "Also", "Dropdowns, keybinds, labels, dividers, notifications", 8)
-        infoRow(libCard, "Themes", "12 presets, picked on the Customize tab", 9)
+        infoRow(libCard, "Themes", "12 presets, picked in Settings", 9)
         infoRow(libCard, "Header", "Key clock, Discord card, traffic lights", 10)
         addCardSeparator(scroll, 4)
 
@@ -10423,133 +10434,10 @@ if tabObj.Background then
         return islandUi.on
     end
 
-    -- customize tab
-    local customizeTab = windowObj:CreateTab("Customize", 101, nil, "palette")
-    local displaySec = customizeTab:CreateSection("Display", "sliders")
-    -- slider position comes back from the saved opacity, and every move writes
-    -- it back through the debounce so a drag costs one file write
-    local opacityStart = math.floor((1 - savedUi.Opacity) * 100 + 0.5)
-    local opacityHandle = displaySec:CreateSlider("UI Opacity", 20, 100, opacityStart, function(val)
-        windowObj.UserOpacity = 1 - (val / 100)
-        savedUi.Opacity = windowObj.UserOpacity
-        canvasGroup.GroupTransparency = windowObj.UserOpacity
-        local shadow = shadowFrame:FindFirstChild("Shadow")
-        if shadow then
-            shadow.ImageTransparency = 1 - (0.6 * (val / 100))
-        end
-        queueUiStateSave()
-    end, nil, "sliders")
-    -- set in the Settings section below, read when Reset runs
-    local toggleKeyHandle = nil
-    displaySec:CreateButton("Reset to Default", function()
-        -- back to the default theme
-        Theme:SetTheme(DEFAULT_THEME)
-
-        -- reset toggles/sliders
-        Library:ResetAll()
-
-        -- these two have no flag defaults of their own, put them back by hand
-        if opacityHandle then
-            opacityHandle:Set(98)
-        else
-            windowObj.UserOpacity = 0.02
-            canvasGroup.GroupTransparency = windowObj.UserOpacity
-        end
-        if toggleKeyHandle then
-            toggleKeyHandle:Set(Library.ToggleKeybind)
-        else
-            windowObj:SetKeybind(Library.ToggleKeybind)
-        end
-
-        -- the reset is itself a preference: store the defaults so the next
-        -- execute comes up looking reset instead of bringing the old theme back
-        savedUi.Opacity = 0.02
-        saveUiState()
-
-        -- put window back
-        if windowObj.Maximized then
-            windowObj.Maximized = false
-            windowObj.PreMaxSize = nil
-            windowObj.PreMaxPosition = nil
-        end
-        if windowObj.Minimized then
-            windowObj.Minimized = false
-            if not windowObj.Hidden then
-                dragBar.Visible = true
-            end
-            syncMinimizedUi()
-        end
-        tween(canvasGroup, {Size = windowObj.DefaultSize, Position = windowObj.DefaultPosition}, 0.4, Enum.EasingStyle.Quint)
-        if shadowFrame and shadowFrame.Parent then
-            tween(shadowFrame, {Size = windowObj.DefaultSize, Position = windowObj.DefaultPosition}, 0.4, Enum.EasingStyle.Quint)
-        end
-
-        -- go home
-        if windowObj.Tabs and windowObj.Tabs[1] and windowObj.Tabs[1].Select then
-            windowObj.Tabs[1].Select()
-        end
-
-        -- fab back to the left, and that becomes the new saved spot
-        if fab then
-            local defaultPos = UDim2.new(0, 0, 0.5, 0)
-            fabStoredPos = defaultPos
-            fabTargetPos = defaultPos
-            fabCurrentPos = defaultPos
-            fab.Position = defaultPos
-            saveFabPos(defaultPos)
-        end
-
-        -- unhide if hidden
-        if windowObj.Hidden then
-            windowObj.Hidden = false
-            canvasGroup.GroupTransparency = windowObj.UserOpacity
-            canvasGroup.Visible = true
-            shadowFrame.Visible = true
-            if dragBar then dragBar.Visible = true end
-        end
-
-        notifs:Notify("Reset", "UI reset to default.", 3)
-    end, "Default", "rotate-cw")
-    local themeSec = customizeTab:CreateSection("Theme Presets", "palette")
-    local presetIcons = {
-        FinWare = "moon",
-        Dark = "moon",
-        Light = "sun",
-        Forest = "wind",
-        Ruby = "heart",
-        Ocean = "droplet",
-        Ember = "flame",
-        Vaporwave = "brush",
-        Mint = "snowflake",
-        Cyber = "zap",
-        Sakura = "wand-sparkles",
-        Slate = "layout-grid"
-    }
-    -- fixed colours so switching themes never repaints a preset's own icon
-    local presetColors = {
-        FinWare = Color3.fromRGB(79, 195, 255),
-        Dark = Color3.fromRGB(220, 220, 230),
-        Light = Color3.fromRGB(40, 60, 100),
-        Forest = Color3.fromRGB(90, 215, 110),
-        Ruby = Color3.fromRGB(255, 85, 85),
-        Ocean = Color3.fromRGB(90, 215, 235),
-        Ember = Color3.fromRGB(255, 138, 60),
-        Vaporwave = Color3.fromRGB(255, 110, 220),
-        Mint = Color3.fromRGB(26, 140, 110),
-        Cyber = Color3.fromRGB(170, 255, 80),
-        Sakura = Color3.fromRGB(240, 120, 165),
-        Slate = Color3.fromRGB(240, 180, 90)
-    }
-    for _, name in ipairs({"FinWare", "Dark", "Light", "Forest", "Ruby", "Ocean", "Ember", "Vaporwave", "Mint", "Cyber", "Sakura", "Slate"}) do
-        themeSec:CreateButton(name, function()
-            Theme:SetTheme(name)
-            queueUiStateSave()
-            notifs:Notify("Theme", "Switched to " .. name .. " theme.", 2)
-        end, "Default", presetIcons[name], presetColors[name])
-    end
-
     -- settings tab
     local settingsTab = windowObj:CreateTab("Settings", 103, nil, "settings")
+    -- assigned by the Window section below, read when Reset runs
+    local toggleKeyHandle = nil
 
     local generalSec = settingsTab:CreateSection("General", "sliders")
     local antiAfkConn = nil
@@ -10633,7 +10521,129 @@ if tabObj.Background then
         end
     end, nil, "lock")
 
-    -- config tab, own home between customize and settings. hand built so the list
+    -- customize moved into Settings as the bottom sections
+    local displaySec = settingsTab:CreateSection("Display", "sliders")
+    -- slider position comes back from the saved opacity, and every move writes
+    -- it back through the debounce so a drag costs one file write
+    local opacityStart = math.floor((1 - savedUi.Opacity) * 100 + 0.5)
+    local opacityHandle = displaySec:CreateSlider("UI Opacity", 20, 100, opacityStart, function(val)
+        windowObj.UserOpacity = 1 - (val / 100)
+        savedUi.Opacity = windowObj.UserOpacity
+        canvasGroup.GroupTransparency = windowObj.UserOpacity
+        local shadow = shadowFrame:FindFirstChild("Shadow")
+        if shadow then
+            shadow.ImageTransparency = 1 - (0.6 * (val / 100))
+        end
+        queueUiStateSave()
+    end, nil, "sliders")
+    displaySec:CreateButton("Reset to Default", function()
+        -- back to the default theme
+        Theme:SetTheme(DEFAULT_THEME)
+
+        -- reset toggles/sliders
+        Library:ResetAll()
+
+        -- these two have no flag defaults of their own, put them back by hand
+        if opacityHandle then
+            opacityHandle:Set(98)
+        else
+            windowObj.UserOpacity = 0.02
+            canvasGroup.GroupTransparency = windowObj.UserOpacity
+        end
+        if toggleKeyHandle then
+            toggleKeyHandle:Set(Library.ToggleKeybind)
+        else
+            windowObj:SetKeybind(Library.ToggleKeybind)
+        end
+
+        -- the reset is itself a preference: store the defaults so the next
+        -- execute comes up looking reset instead of bringing the old theme back
+        savedUi.Opacity = 0.02
+        saveUiState()
+
+        -- put window back
+        if windowObj.Maximized then
+            windowObj.Maximized = false
+            windowObj.PreMaxSize = nil
+            windowObj.PreMaxPosition = nil
+        end
+        if windowObj.Minimized then
+            windowObj.Minimized = false
+            if not windowObj.Hidden then
+                dragBar.Visible = true
+            end
+            syncMinimizedUi()
+        end
+        tween(canvasGroup, {Size = windowObj.DefaultSize, Position = windowObj.DefaultPosition}, 0.4, Enum.EasingStyle.Quint)
+        if shadowFrame and shadowFrame.Parent then
+            tween(shadowFrame, {Size = windowObj.DefaultSize, Position = windowObj.DefaultPosition}, 0.4, Enum.EasingStyle.Quint)
+        end
+
+        -- go home
+        if windowObj.Tabs and windowObj.Tabs[1] and windowObj.Tabs[1].Select then
+            windowObj.Tabs[1].Select()
+        end
+
+        -- fab back to the left, and that becomes the new saved spot
+        if fab then
+            local defaultPos = UDim2.new(0, 0, 0.5, 0)
+            fabStoredPos = defaultPos
+            fabTargetPos = defaultPos
+            fabCurrentPos = defaultPos
+            fab.Position = defaultPos
+            saveFabPos(defaultPos)
+        end
+
+        -- unhide if hidden
+        if windowObj.Hidden then
+            windowObj.Hidden = false
+            canvasGroup.GroupTransparency = windowObj.UserOpacity
+            canvasGroup.Visible = true
+            shadowFrame.Visible = true
+            if dragBar then dragBar.Visible = true end
+        end
+
+        notifs:Notify("Reset", "UI reset to default.", 3)
+    end, "Default", "rotate-cw")
+    local themeSec = settingsTab:CreateSection("Theme Presets", "palette")
+    local presetIcons = {
+        FinWare = "moon",
+        Dark = "moon",
+        Light = "sun",
+        Forest = "wind",
+        Ruby = "heart",
+        Ocean = "droplet",
+        Ember = "flame",
+        Vaporwave = "brush",
+        Mint = "snowflake",
+        Cyber = "zap",
+        Sakura = "wand-sparkles",
+        Slate = "layout-grid"
+    }
+    -- fixed colours so switching themes never repaints a preset's own icon
+    local presetColors = {
+        FinWare = Color3.fromRGB(79, 195, 255),
+        Dark = Color3.fromRGB(220, 220, 230),
+        Light = Color3.fromRGB(40, 60, 100),
+        Forest = Color3.fromRGB(90, 215, 110),
+        Ruby = Color3.fromRGB(255, 85, 85),
+        Ocean = Color3.fromRGB(90, 215, 235),
+        Ember = Color3.fromRGB(255, 138, 60),
+        Vaporwave = Color3.fromRGB(255, 110, 220),
+        Mint = Color3.fromRGB(26, 140, 110),
+        Cyber = Color3.fromRGB(170, 255, 80),
+        Sakura = Color3.fromRGB(240, 120, 165),
+        Slate = Color3.fromRGB(240, 180, 90)
+    }
+    for _, name in ipairs({"FinWare", "Dark", "Light", "Forest", "Ruby", "Ocean", "Ember", "Vaporwave", "Mint", "Cyber", "Sakura", "Slate"}) do
+        themeSec:CreateButton(name, function()
+            Theme:SetTheme(name)
+            queueUiStateSave()
+            notifs:Notify("Theme", "Switched to " .. name .. " theme.", 2)
+        end, "Default", presetIcons[name], presetColors[name])
+    end
+
+    -- config tab, own home between Servers and Settings. hand built so the list
     -- scrolls and the row buttons sit side by side
     windowObj:CreateTab("Config", 102, BuildConfigTab, "folder")
 
