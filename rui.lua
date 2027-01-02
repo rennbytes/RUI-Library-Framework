@@ -2347,12 +2347,45 @@ local function unpackFlags(packed)
         local def = flagDefs[name]
         if def then
             local val = raw
-            if def.Kind == "Keybind" and type(raw) == "string" then
-                val = Enum.KeyCode[raw] or nil
-            elseif def.Kind == "Slider" and type(raw) == "number" then
-                val = math.clamp(math.floor(raw), def.Min, def.Max)
+            if def.Kind == "Keybind" then
+                if type(raw) == "string" then
+                    val = Enum.KeyCode[raw]
+                elseif typeof(raw) == "EnumItem" and raw.EnumType == Enum.KeyCode then
+                    val = raw
+                else
+                    val = def.Default
+                end
+                if typeof(val) ~= "EnumItem" or val.EnumType ~= Enum.KeyCode then
+                    val = nil
+                end
+            elseif def.Kind == "Slider" then
+                if type(raw) == "number" and raw == raw then
+                    val = math.clamp(math.floor(raw), def.Min, def.Max)
+                else
+                    val = def.Default
+                end
             elseif def.Kind == "Toggle" then
-                val = raw == true
+                if type(raw) == "boolean" then
+                    val = raw
+                else
+                    val = def.Default == true
+                end
+            elseif def.Kind == "Dropdown" then
+                if type(raw) == "string" or type(raw) == "number" then
+                    val = raw
+                else
+                    val = def.Default
+                end
+            elseif def.Kind == "Input" then
+                if type(raw) == "string" then
+                    val = raw
+                elseif type(raw) == "number" then
+                    val = tostring(raw)
+                elseif type(def.Default) == "string" then
+                    val = def.Default
+                else
+                    val = ""
+                end
             end
             local changed = flagValues[name] ~= val
             flagValues[name] = val
@@ -4866,9 +4899,13 @@ function Library:CreateWindow(options)
     local syncMinimizedUi
 
     function windowObj:SetKeybind(keyCode)
+        if keyCode ~= nil and (typeof(keyCode) ~= "EnumItem" or keyCode.EnumType ~= Enum.KeyCode) then
+            return
+        end
         windowObj.Keybind = keyCode or windowObj.Keybind
         if keyHintChip then
-            keyHintChip.Text = windowObj.Keybind and windowObj.Keybind.Name or "None"
+            local valid = typeof(windowObj.Keybind) == "EnumItem" and windowObj.Keybind.EnumType == Enum.KeyCode
+            keyHintChip.Text = valid and windowObj.Keybind.Name or "None"
         end
     end
 
@@ -5004,7 +5041,7 @@ function Library:CreateWindow(options)
             Size = UDim2.new(0, 0, 1, 0),
             AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1,
-            Text = windowObj.Keybind and windowObj.Keybind.Name or "None",
+            Text = (typeof(windowObj.Keybind) == "EnumItem" and windowObj.Keybind.EnumType == Enum.KeyCode) and windowObj.Keybind.Name or "None",
             Font = Enum.Font.GothamBold,
             TextSize = 10,
             TextXAlignment = Enum.TextXAlignment.Left,
@@ -5900,6 +5937,7 @@ function Library:CreateWindow(options)
                          })
 
                          local state = flagStart(compDef, compDef.Default or false)
+                         if type(state) ~= "boolean" then state = compDef.Default == true end
                          local function updateState(anim)
                              local onPos = UDim2.new(1, -indSize - indOff, 0.5, -indSize/2)
                              local offPos = UDim2.new(0, indOff, 0.5, -indSize/2)
@@ -6089,6 +6127,9 @@ function Library:CreateWindow(options)
                         local hover = false
                         local dragInput = nil
                         local value = flagStart(compDef, compDef.Default or compDef.Min)
+                        value = tonumber(value)
+                        if not value or value ~= value then value = tonumber(compDef.Default) or compDef.Min end
+                        value = math.clamp(math.floor(value), compDef.Min, compDef.Max)
                         local lastFired = value
                         tooltipText.Text = tostring(value)
                         valLbl.Text = tostring(value)
@@ -6237,6 +6278,9 @@ function Library:CreateWindow(options)
                         local dpHeight = 52
                         local dpExpanded = 160
                         local dValue = flagStart(compDef, compDef.Default)
+                        if type(dValue) ~= "string" and type(dValue) ~= "number" then
+                            dValue = compDef.Default
+                        end
                         local dpFrame = mk("Frame", {
                             Parent = secFrame,
                             Size = UDim2.new(1, 0, 0, dpHeight),
@@ -6426,6 +6470,9 @@ function Library:CreateWindow(options)
                             Value = dValue,
                             Default = compDef.Default,
                              Set = function(self, val, silent)
+                                 if type(val) ~= "string" and type(val) ~= "number" then
+                                     val = compDef.Default
+                                 end
                                  dValue = val
                                  self.Value = val
                                  paintSelection()
@@ -6481,6 +6528,15 @@ function Library:CreateWindow(options)
                         end
 
                         local iValue = flagStart(compDef, compDef.Default or "")
+                        if type(iValue) ~= "string" then
+                            if type(iValue) == "number" then
+                                iValue = tostring(iValue)
+                            elseif type(compDef.Default) == "string" then
+                                iValue = compDef.Default
+                            else
+                                iValue = ""
+                            end
+                        end
                         local inp = mk("TextBox", {
                             Parent = inpFrame,
                             Size = UDim2.new(1, 0, 0, 32),
@@ -6562,7 +6618,19 @@ function Library:CreateWindow(options)
                             })
                         end
 
+                        local function keybindText(val)
+                            if typeof(val) == "EnumItem" and val.EnumType == Enum.KeyCode then
+                                return val.Name
+                            end
+                            return "None"
+                        end
                         local kbValue = flagStart(compDef, compDef.Default)
+                        if typeof(kbValue) ~= "EnumItem" or kbValue.EnumType ~= Enum.KeyCode then
+                            kbValue = compDef.Default
+                            if typeof(kbValue) ~= "EnumItem" or kbValue.EnumType ~= Enum.KeyCode then
+                                kbValue = nil
+                            end
+                        end
                         local listening = false
                         local box = mk("TextButton", {
                             Parent = kbFrame,
@@ -6570,7 +6638,7 @@ function Library:CreateWindow(options)
                             Position = UDim2.new(1, -90, 0.5, -12),
                             BackgroundColor3 = Theme.Themes.Default.Hover,
                             BorderSizePixel = 0,
-                            Text = kbValue and kbValue.Name or "None",
+                            Text = keybindText(kbValue),
                             Font = Enum.Font.GothamMedium,
                             TextSize = 11,
                             TextColor3 = Theme.Themes.Default.Text,
@@ -6585,7 +6653,7 @@ function Library:CreateWindow(options)
                         local function setListening(on)
                             listening = on
                             listeningKeybind = on
-                            box.Text = on and "..." or (kbValue and kbValue.Name or "None")
+                            box.Text = on and "..." or keybindText(kbValue)
                             tween(box, {BackgroundColor3 = on and Theme.Themes.Default.Accent or Theme.Themes.Default.Hover}, 0.2)
                             tween(boxStroke, {Color = on and Theme.Themes.Default.Accent or Theme.Themes.Default.Border, Transparency = on and 0 or 0.35}, 0.2)
                             Theme:Register(box, "BackgroundColor3", on and "Accent" or "Hover")
@@ -6620,7 +6688,7 @@ function Library:CreateWindow(options)
 
                             kbValue = input.KeyCode
                             setListening(false)
-                            box.Text = kbValue.Name
+                            box.Text = keybindText(kbValue)
                             Library:SafeCallback(compDef.Callback, kbValue)
                             storeFlag(compDef.Flag, kbValue)
                         end)
@@ -6630,12 +6698,18 @@ function Library:CreateWindow(options)
                             Value = kbValue,
                             Default = compDef.Default,
                             Set = function(self, val, silent)
+                                if typeof(val) ~= "EnumItem" or val.EnumType ~= Enum.KeyCode then
+                                    val = compDef.Default
+                                    if typeof(val) ~= "EnumItem" or val.EnumType ~= Enum.KeyCode then
+                                        val = nil
+                                    end
+                                end
                                 kbValue = val
                                 self.Value = val
                                 listening = false
                                 listeningKeybind = false
-                                box.Text = val and val.Name or "None"
-                                if not silent then
+                                box.Text = keybindText(val)
+                                if not silent and val then
                                     Library:SafeCallback(compDef.Callback, val)
                                 end
                                 storeFlag(compDef.Flag, val, silent)
@@ -7850,7 +7924,8 @@ if tabObj.Background then
             Groups = {
                 {Name = "Settings", Items = {
                     "The Customize tab is gone. Its Display controls and Theme Presets now live as the bottom sections of Settings, below the Window controls.",
-                    "UI Opacity, Reset to Default, and all twelve theme buttons keep the same flags and saved preferences, so existing ui.cfg files carry over unchanged."
+                    "UI Opacity, Reset to Default, and all twelve theme buttons keep the same flags and saved preferences, so existing ui.cfg files carry over unchanged.",
+                    "Config unpacking now validates Keybind, Slider, Toggle, Dropdown and Input values by kind, and every element sanitizes its starting value before building. Keybind labels ignore non-EnumItem values instead of indexing a boolean, and SetKeybind rejects non-key values. Settings built-ins now use stable named flags (antiAfk, enableNotifications, showFab, toggleKeybind, lockWindow, uiOpacity) so old positional config flags cannot land on the wrong control."
                 }}
             }
         },
@@ -10466,11 +10541,10 @@ if tabObj.Background then
 
     generalSec:CreateToggle("Anti-AFK", true, function(val)
         setAntiAfk(val)
-    end, nil, "shield-check")
+    end, "antiAfk", "shield-check")
     generalSec:CreateToggle("Enable Notifications", true, function(val)
         notifs.Enabled = val
-    end, nil, "bell")
-    nextFlag() -- burn an auto number so naming this toggle does not shift __flag numbering elsewhere
+    end, "enableNotifications", "bell")
     generalSec:CreateToggle("Queue on teleport", queueTpOn, function(v)
         queueTpOn = v and true or false
         writeQueuePref()
@@ -10493,7 +10567,7 @@ if tabObj.Background then
     windowObj.FabToggleHandle = generalSec:CreateToggle("Floating Button (FAB)", isMobile, function(val)
         if windowObj.Fab then windowObj.Fab.Visible = val end
         if windowObj.SyncIslandLabels then windowObj.SyncIslandLabels() end
-    end, nil, "mouse-pointer-2")
+    end, "showFab", "mouse-pointer-2")
     generalSec:CreateDivider()
     generalSec:CreateLabel("Session", "These only affect this execution.")
     generalSec:CreateButton("Destroy UI", function()
@@ -10509,9 +10583,10 @@ if tabObj.Background then
 
     local keybindSec = settingsTab:CreateSection("Window", "keyboard")
     toggleKeyHandle = keybindSec:CreateKeybind("Toggle UI", windowObj.Keybind, function(keyCode)
+        if not keyCode then return end
         windowObj:SetKeybind(keyCode)
         notifs:Notify("Keybind", "Now toggling with " .. keyCode.Name .. ".", 3)
-    end, nil, "keyboard")
+    end, "toggleKeybind", "keyboard")
     keybindSec:CreateLabel("Locked", "Stops anyone closing or dragging the window", "info")
     keybindSec:CreateToggle("Lock Window", false, function(val)
         if val then
@@ -10519,7 +10594,7 @@ if tabObj.Background then
         else
             windowObj:Unlock()
         end
-    end, nil, "lock")
+    end, "lockWindow", "lock")
 
     -- customize moved into Settings as the bottom sections
     local displaySec = settingsTab:CreateSection("Display", "sliders")
@@ -10535,7 +10610,7 @@ if tabObj.Background then
             shadow.ImageTransparency = 1 - (0.6 * (val / 100))
         end
         queueUiStateSave()
-    end, nil, "sliders")
+    end, "uiOpacity", "sliders")
     displaySec:CreateButton("Reset to Default", function()
         -- back to the default theme
         Theme:SetTheme(DEFAULT_THEME)
